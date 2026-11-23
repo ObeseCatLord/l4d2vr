@@ -6398,6 +6398,18 @@ bool VR::UpdateMagazineInteraction(
         if (!hint.waitingForFresh)
             m_ReloadSpareNear.store(false, std::memory_order_release);
         reloadHintMask = l4d2vr_reload_rules::BuildReloadHintMask(hint);
+        // 2.0.15: one line per cue change, so a missing glow can be told
+        // apart from a cue that was never asked for.
+        static uint32_t s_LastReloadHintMask = ~0u;
+        static int s_LastReloadHintWeapon = -1;
+        if (reloadHintMask != s_LastReloadHintMask || activeWeaponIdInt != s_LastReloadHintWeapon)
+        {
+            s_LastReloadHintMask = reloadHintMask;
+            s_LastReloadHintWeapon = activeWeaponIdInt;
+            Game::logMsg("[VR][ReloadCue] mask=0x%X weaponId=%d clip=%d chamberEmpty=%d holdingSpare=%d pumpBlocks=%d waitingForFresh=%d boltGrab=%d",
+                reloadHintMask, activeWeaponIdInt, activeClip, hint.chamberEmpty ? 1 : 0, hint.holdingSpare ? 1 : 0,
+                hint.manualPumpBlocksFire ? 1 : 0, hint.waitingForFresh ? 1 : 0, hint.waitingForBoltGrab ? 1 : 0);
+        }
     }
     const bool supportLeft = MagazineReloadSupportIsLeft();
     const Vector supportPosition = supportLeft ? m_LeftControllerPosAbs : m_RightControllerPosAbs;

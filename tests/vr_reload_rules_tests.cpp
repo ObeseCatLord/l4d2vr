@@ -118,7 +118,8 @@ static void ReloadCueMask()
         Check((BuildReloadHintMask(in) & kHintBolt) != 0u, "SPAS/auto: bolt cue while it cannot fire");
         Check((BuildReloadHintMask(in) & kHintPouch) != 0u, "shotgun: the pouch cue stays while the tube is open");
         in.holdingSpare = true; in.waitingForFresh = false;
-        Check((BuildReloadHintMask(in) & kHintBolt) == 0u, "no bolt cue while a shell is in the hand");
+        // 2.0.15 (s15 bug 2): loading shell after shell keeps the cue lit.
+        Check((BuildReloadHintMask(in) & kHintBolt) != 0u, "shell gun: bolt/pump cue while the next shell is in the hand");
         in.holdingSpare = false; in.chamberEmpty = false;
         Check((BuildReloadHintMask(in) & kHintBolt) == 0u, "chambered: no bolt cue");
         in.chamberEmpty = true; in.clip = 0;
@@ -127,6 +128,30 @@ static void ReloadCueMask()
     {
         HintInput in = base; in.shellMode = true; in.manualPumpBlocksFire = true; in.clip = 4;
         Check((BuildReloadHintMask(in) & kHintBolt) != 0u, "pump/chrome after a shot: pump cue");
+        in.holdingSpare = true;
+        Check((BuildReloadHintMask(in) & kHintBolt) != 0u, "pump/chrome after a shot: the cue stays with a shell in the hand");
+    }
+    for (int id : {3, 8})
+    {
+        // Pump/chrome loaded into an empty chamber (dry tube, shells in): pump cue,
+        // also while the next shell is in the hand; chambered: none.
+        (void)id;
+        HintInput in = base; in.shellMode = true; in.chamberEmpty = true; in.clip = 1; in.waitingForFresh = true;
+        Check((BuildReloadHintMask(in) & kHintBolt) != 0u, "pump/chrome: pump cue after loading into an empty chamber");
+        in.holdingSpare = true; in.waitingForFresh = false;
+        Check((BuildReloadHintMask(in) & kHintBolt) != 0u, "pump/chrome: pump cue with the next shell in the hand");
+        in.chamberEmpty = false; in.holdingSpare = false;
+        Check((BuildReloadHintMask(in) & kHintBolt) == 0u, "pump/chrome chambered: no pump cue");
+    }
+    {
+        // Magazine guns keep 2.0.12: no bolt cue while a magazine is in the hand.
+        HintInput in = base; in.chamberEmpty = true; in.clip = 30; in.holdingSpare = true;
+        Check((BuildReloadHintMask(in) & kHintBolt) == 0u, "magazine gun: no bolt cue with a magazine in the hand");
+        in.holdingSpare = false; in.holdingForSlap = true;
+        Check((BuildReloadHintMask(in) & kHintBolt) == 0u, "slap: no bolt cue");
+        Check((BuildReloadHintMask(in) & kHintSlapTarget) != 0u, "slap: the seated magazine glows");
+        in.holdingForSlap = false; in.emptyMagazine = true; in.clip = 0; in.chamberEmpty = false;
+        Check(BuildReloadHintMask(in) == kHintEmptyMagazine, "empty magazine: only the magazine glows");
     }
     {
         // Magazine guns: magazine out -> spare, not bolt; resumed empty chamber -> bolt.

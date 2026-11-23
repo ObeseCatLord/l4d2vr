@@ -192,8 +192,13 @@ namespace l4d2vr_reload_rules
         // the bolt stage is armed, a pump waits for its stroke, or a round is
         // in the tube/magazine with nothing in the chamber (SPAS/auto after a
         // dry reload, any gun drawn again with an empty chamber). Never while
-        // a spare is in the hand (the next step is the port).
-        const bool loadedEmptyChamber = in.chamberEmpty && in.clip > 0 && !in.holdingSpare && !in.holdingForSlap;
+        // a magazine is in the hand (the next step is the port). 2.0.15 (s15
+        // bug 2): a shell gun with a round in the tube and nothing chambered
+        // shows its pump / bolt while the next shell is in the hand too: the
+        // player may rack now or keep loading, and loading shell after shell
+        // (a new one taken ~0.1 s after each confirm) hid the cue all along.
+        const bool loadedEmptyChamber = in.chamberEmpty && in.clip > 0 && !in.holdingForSlap &&
+            (in.shellMode || !in.holdingSpare);
         if (in.waitingForBoltGrab || in.manualPumpBlocksFire || loadedEmptyChamber)
             hint |= kHintBolt;
         if (in.waitingForFresh && in.pouchHasSpare)

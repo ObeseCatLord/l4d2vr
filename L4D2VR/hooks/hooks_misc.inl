@@ -27428,6 +27428,10 @@ namespace
     constexpr HooksGlowColor kGlowNextStep{ 0.030f, 0.048f, 0.068f };  // cool: what to do next
     constexpr HooksGlowColor kGlowInReach{ 0.050f, 0.075f, 0.100f };   // cool, brighter: spare within reach
     constexpr HooksGlowColor kGlowHolster{ 0.050f, 0.048f, 0.038f };   // neutral: hovered holster item
+    // 2.0.15 (s15 bug 2): the pump / bolt / slide to work is a clearer blue. At
+    // kGlowNextStep the auto shotgun's small dark charging handle (and a pump
+    // fore-end half under the support hand) showed almost no tint.
+    constexpr HooksGlowColor kGlowHandle{ 0.040f, 0.085f, 0.160f };
 
     void HooksDrawGlow(void* ecx, void* state, const ModelRenderInfo_t* info, void* bones, IMaterial* material,
         const HooksGlowColor& color)
@@ -28871,7 +28875,7 @@ void Hooks::DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelR
         }
         vr_vm_stabilize::Mat3x4* boltGlowBones = nullptr;
         if (glowMaterial && BuildReloadBoltGlowBones(m_VR, state, modelName, pBonesToWorldFinal, boltGlowBones) && boltGlowBones)
-            HooksDrawGlow(ecx, state, pDrawInfo, boltGlowBones, glowMaterial, kGlowNextStep);
+            HooksDrawGlow(ecx, state, pDrawInfo, boltGlowBones, glowMaterial, kGlowHandle);
     }
 
     if (drawMagazineInteractionCalibrationPreview &&

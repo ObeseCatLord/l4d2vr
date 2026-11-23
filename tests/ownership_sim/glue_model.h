@@ -38,6 +38,7 @@
 #include "../../L4D2VR/vr_chest_sling.h"
 #include "../../L4D2VR/vr_drop_policy.h"
 #include "../../L4D2VR/vr_control_watchdog.h"
+#include "../../L4D2VR/vr_invariants.h"
 #include "fake_l4d2.h"
 #include <algorithm>
 #include <cstdarg>
@@ -68,8 +69,55 @@ namespace sim
     }
     inline Loc ZoneLoc(int slot) { return static_cast<Loc>(static_cast<int>(Loc::Zone0) + slot); }
 
+    // The candidate fix of agent/s15-fixes (commit a5e78cd, "2.0.15 free-hand
+    // holster draw: send the draw at once and change hands only when the game
+    // switched"), copied from that branch's vr_item_hand.h so the harness can
+    // run 2.0.14 and 2.0.14 + that fix side by side. Delete this copy and use
+    // l4d2vr_item_hand::FreeDraw once the fix is merged.
+    class FreeDraw
+    {
+    public:
+        static constexpr std::uint64_t kTimeoutMs = 1000u;
+        enum class Result : std::uint8_t { None = 0, Landed, Refused };
+        void Start(int slot, bool physicalLeft, std::uintptr_t previousItem, std::uint64_t nowMs)
+        {
+            m_Active = slot >= 0;
+            m_Slot = slot;
+            m_PhysicalLeft = physicalLeft;
+            m_PreviousItem = previousItem;
+            m_StartMs = nowMs;
+        }
+        void Cancel() { m_Active = false; m_Slot = -1; }
+        bool Active() const { return m_Active; }
+        int Slot() const { return m_Active ? m_Slot : -1; }
+        bool PhysicalLeft() const { return m_PhysicalLeft; }
+        Result Update(int activeSlot, std::uintptr_t activeItem, std::uint64_t nowMs, std::uint64_t timeoutMs = kTimeoutMs)
+        {
+            if (!m_Active) return Result::None;
+            if (activeSlot == m_Slot && activeItem != 0u && activeItem != m_PreviousItem)
+            {
+                Cancel();
+                return Result::Landed;
+            }
+            const bool otherItem = activeItem != 0u && activeItem != m_PreviousItem;
+            if (otherItem || (nowMs >= m_StartMs && nowMs - m_StartMs >= timeoutMs))
+            {
+                Cancel();
+                return Result::Refused;
+            }
+            return Result::None;
+        }
+    private:
+        bool m_Active = false;
+        bool m_PhysicalLeft = false;
+        int m_Slot = -1;
+        std::uintptr_t m_PreviousItem = 0u;
+        std::uint64_t m_StartMs = 0u;
+    };
+
     struct Config
     {
+        bool fix15 = false;                     // run with the candidate fix a5e78cd (see FreeDraw above)
         bool leftHanded = false;
         bool classic = false;                   // GameplayMode classic (vr_gameplay_mode.inl:44-51 forces the flags off)
         hol::LayoutKind layout = hol::LayoutKind::Forefront;
@@ -111,6 +159,8 @@ namespace sim
         bool m_ItemHandSwapped = false;
         ih::Switch m_ItemHandSwitch;
         ih::DrawWatch m_ItemHandDrawWatch;
+        FreeDraw m_FreeHandDraw;                // candidate fix only
+        bool commitIsFreeHandDraw = false;      // log name of the stand-in reason (candidate fix)
         ih::OwnerHands m_ItemOwners;
         std::uint32_t m_ItemOwnerModSerial = 0u;
         bool m_ItemHandAdoptGrip = false, m_ItemHandAdoptHeld = false;
@@ -169,6 +219,8 @@ namespace sim
         unsigned itemHandChanges = 0u;      // commits that moved the item hand
         unsigned drawCancels = 0u;
         unsigned stows = 0u, unstows = 0u;
+        l4d2vr_invariant::Sample invariantSample{};   // what VR::UpdateOwnershipInvariants would sample this frame
+        unsigned m_HolsterDrawRefusedCount = 0u;      // vr.h: the 300 ms holster watch only
         unsigned refusedLogs = 0u;          // "refused by the game" / watchdog "draw refused"
         unsigned unsolicitedCommands = 0u;  // switch commands no squeeze asked for (watchdog)
         unsigned unsolicitedWhileCarrying = 0u;
@@ -264,6 +316,7 @@ namespace sim
             if (reason == ih::Reason::SelfTest) m_ItemHandAdoptHeld = m_GripToggle.Held();
             if (reason != ih::Reason::HolsterDraw) m_ItemHandDrawWatch.Cancel();
             if (reason == ih::Reason::DrawCancel) ++drawCancels;
+            if (cfg.fix15 && reason == ih::Reason::Reset) m_FreeHandDraw.Cancel();   // a5e78cd vr_item_hand.inl
             m_ItemHandSwitch.Request(ih::SwappedForPhysicalHand(m_LeftHanded, physicalLeft), reason);
         }
 
@@ -286,14 +339,16 @@ namespace sim
                 m_HolsterHandOverOtherZone = true;
                 m_HolsterHandInOwnZone = false;
             }
-            Log("[VR][ItemHand] %s: item now in the %s hand (swapped=%d)", ih::ReasonName(reason),
+            Log("[VR][ItemHand] %s: item now in the %s hand (swapped=%d)",
+                commitIsFreeHandDraw ? "free-hand draw" : ih::ReasonName(reason),
                 ItemHandIsPhysicalLeft() ? "left" : "right", swapped ? 1 : 0);
+            commitIsFreeHandDraw = false;
         }
 
         // vr_item_hand.inl:75-82
         bool ItemHandReady(const Game& game) const
         {
-            return m_AmbidextrousItemHands && game.alive && !game.incap && !game.pinned;
+            return m_AmbidextrousItemHands && game.alive && !game.Down() && !game.pinned;
         }
 
         // vr_item_hand.inl:85-168
@@ -338,7 +393,8 @@ namespace sim
                     const std::uintptr_t active = game.GetActiveWeapon();
                     const int slot = game.SlotOfTag(active);
                     const ih::OwnerHands::Decision decision = m_ItemOwners.Update(active, slot, ItemHandIsPhysicalLeft(),
-                        m_LeftHanded, m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active(), game.incap, akimbo, nowMs);
+                        m_LeftHanded, m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active() ||
+                            (cfg.fix15 && m_FreeHandDraw.Active()), game.Down(), akimbo, nowMs);
                     if (decision.autoSwitch)
                     {
                         if (decision.change)
@@ -610,7 +666,7 @@ namespace sim
                 toggleInput.enabled = toggleApplies;
                 toggleInput.active = rightGripValid;
                 toggleInput.rawDown = rightGripDown;
-                toggleInput.ready = localPlayer && !isObserverOrIdle && !game.incap && !game.pinned;
+                toggleInput.ready = localPlayer && !isObserverOrIdle && !game.Down() && !game.pinned;
                 toggleInput.nowMs = nowMs;
                 toggleInput.takeSerial = m_GripDrawSerial + m_GripToggleAdoptSerial;
                 toggleInput.pickupSerial = m_GripTogglePickupSerial;
@@ -681,7 +737,20 @@ namespace sim
                             zone = hol::Zone::None;
                         }
                     }
-                    if (zone != hol::Zone::None && m_AmbidextrousItemHands && hol::SlotIndex(zone) != activeSlot &&
+                    if (cfg.fix15 && zone != hol::Zone::None && m_AmbidextrousItemHands && hol::SlotIndex(zone) != activeSlot &&
+                        !leftHeldPistol && !dualPistolsActive && ItemHandReady(game))
+                    {
+                        // a5e78cd vr_process_input.inl:803-818: send the draw now,
+                        // change hands when the game has switched.
+                        const bool drawLeft = IsGameplayHandLeftPhysical(true);
+                        m_FreeHandDraw.Start(hol::SlotIndex(zone), drawLeft, active, nowMs);
+                        m_LeftHolsterRequestSlot = hol::SlotIndex(zone);
+                        s_LeftHolsterLatched = true;
+                        offHandGripDown = offHandGripJustPressed = false;
+                        Log("[VR][Holster] free hand draws slot=%d into the %s hand (the held item stays until the switch lands)",
+                            hol::SlotIndex(zone) + 1, drawLeft ? "left" : "right");
+                    }
+                    else if (zone != hol::Zone::None && m_AmbidextrousItemHands && hol::SlotIndex(zone) != activeSlot &&
                         !leftHeldPistol && !dualPistolsActive && ItemHandReady(game))
                     {
                         m_ItemHandDrawWatch.Start(m_GripDrawSerial, active, ItemHandIsPhysicalLeft(), m_GripToggle.Held(), nowMs);
@@ -708,15 +777,19 @@ namespace sim
             // The foregrip (UpdateMagazineInteraction; NOT a transcription: the
             // free hand's squeeze on the held gun's foregrip toggles the
             // two-handed grip, vr_item_hand.h Ownership).
-            if (offHandGripJustPressed && in.loc[freePhys] == Loc::Foregrip && game.ActiveSlot() == 0 && !ChestSlingActive())
-                m_VrHandsTwoHandedGripActive = !m_VrHandsTwoHandedGripActive;
+            // A second squeeze anywhere ends it (foregrip toggle, Pavlov bTwoHandToggle).
+            if (offHandGripJustPressed && m_VrHandsTwoHandedGripActive)
+                m_VrHandsTwoHandedGripActive = false;
+            else if (offHandGripJustPressed && in.loc[freePhys] == Loc::Foregrip && game.ActiveSlot() == 0 && !ChestSlingActive())
+                m_VrHandsTwoHandedGripActive = true;
+            if (game.ActiveSlot() != 0 || ChestSlingActive()) m_VrHandsTwoHandedGripActive = false;
 
             // ---- vr_process_input.inl:1762-2137: the item hand at the holsters ----
             if (m_BodyGripInventoryEnabled && m_HolsterPavlovLayoutEnabled)
             {
                 const bool gripActive = (weaponGripInputState & 1u) != 0u;
                 const bool gripDown = gripActive && (weaponGripInputState & 2u) != 0u;
-                const bool ready = localPlayer && !isObserverOrIdle && !game.incap && !game.pinned;
+                const bool ready = localPlayer && !isObserverOrIdle && !game.Down() && !game.pinned;
                 const std::uint32_t occupiedMask = game.OccupiedMask();
                 const std::uintptr_t active = game.GetActiveWeapon();
                 const int activeSlot = game.SlotOfTag(active);
@@ -797,6 +870,7 @@ namespace sim
                         Log("[VR][Holster] draw of slot%d refused by the game (active slot%d): cleared",
                             m_HolsterDrawWatchSlot + 1, activeSlot + 1);
                         ++refusedLogs;
+                        ++m_HolsterDrawRefusedCount;
                         if (m_HolsterDrawWatchHandChanged && ItemHandIsPhysicalLeft() != m_HolsterDrawWatchPrevLeft &&
                             !m_ItemHandSwitch.Pending())
                         {
@@ -804,6 +878,30 @@ namespace sim
                             RequestItemHand(m_HolsterDrawWatchPrevLeft, ih::Reason::DrawCancel);
                         }
                         m_HolsterDrawWatchSlot = -1;
+                    }
+                }
+                if (cfg.fix15)
+                {
+                    // a5e78cd vr_process_input.inl:2056-2082.
+                    const int freeSlot = m_FreeHandDraw.Slot();
+                    const bool freeLeft = m_FreeHandDraw.PhysicalLeft();
+                    switch (m_FreeHandDraw.Update(ready ? activeSlot : -1, ready ? active : 0u, nowMs))
+                    {
+                    case FreeDraw::Result::Landed:
+                        m_ItemHandAdoptHeld = true;
+                        commitIsFreeHandDraw = true;
+                        RequestItemHand(freeLeft, ih::Reason::SlingTake);   // stand-in for Reason::FreeHandDraw (same flags)
+                        m_ItemOwners.Note(freeSlot, freeLeft);
+                        m_HolsterGrab.Reset();
+                        Log("[VR][Holster] free-hand draw of slot%d landed: it goes to the %s hand", freeSlot + 1,
+                            freeLeft ? "left" : "right");
+                        break;
+                    case FreeDraw::Result::Refused:
+                        Log("[VR][Holster] free-hand draw of slot%d did not land (active slot%d): nothing moved",
+                            freeSlot + 1, activeSlot + 1);
+                        break;
+                    default:
+                        break;
                     }
                 }
                 auto watchDraw = [&](int slot, bool physicalLeft)
@@ -829,10 +927,23 @@ namespace sim
                     if (target >= 0 && target < hol::kZoneCount && target != activeSlot)
                     {
                         ++m_BodyGripSelectionSerial;
+                        const bool freeDraw = cfg.fix15 && m_FreeHandDraw.Slot() == target;
+                        if (freeDraw)
+                        {
+                            m_DrawRequestSlot = target;                       // NoteHolsterDrawRequest (a5e78cd)
+                            m_DrawRequestTag = game.Weapon_GetSlot(target);
+                            m_DrawRequestAtMs = nowMs;
+                        }
                         SelectInventorySlot(game, target, nowMs, true);
-                        watchDraw(target, IsGameplayHandLeftPhysical(false));
-                        Log("[VR][Holster] off-hand %s slot=%d -> slot=%d", slot == activeSlot ? "holstered" : "swap",
-                            slot + 1, target + 1);
+                        watchDraw(target, freeDraw ? m_FreeHandDraw.PhysicalLeft() : IsGameplayHandLeftPhysical(false));
+                        Log("[VR][Holster] off-hand %s slot=%d -> slot=%d",
+                            freeDraw ? "draw" : slot == activeSlot ? "holstered" : "swap", slot + 1, target + 1);
+                    }
+                    else if (cfg.fix15 && m_FreeHandDraw.Active())
+                    {
+                        Log("[VR][Holster] free-hand draw of slot%d not sent (ready=%d active slot%d)", slot + 1,
+                            ready ? 1 : 0, activeSlot + 1);
+                        m_FreeHandDraw.Cancel();
                     }
                 }
                 if (grab.selectSlot >= 0 && grab.selectSlot < hol::kZoneCount)
@@ -858,9 +969,56 @@ namespace sim
                     Log("[VR][Holster] holstered slot=%d -> slot=%d", activeSlot + 1, grab.holsterTo + 1);
                 }
             }
+            UpdateOwnershipInvariants(game, in, nowMs);
             m_WeaponGripInputState = weaponGripInputState;
             prevGrip[0] = in.grip[0];
             prevGrip[1] = in.grip[1];
+        }
+
+        // The mirror of VR::UpdateOwnershipInvariants (vr_item_hand.inl, the audit's
+        // invariant patch): the sample the DLL takes at the end of the holster block.
+        void UpdateOwnershipInvariants(const Game& game, const Inputs& in, std::uint64_t nowMs)
+        {
+            namespace inv = l4d2vr_invariant;
+            inv::Sample s{};
+            const hol::BodyFrame frame = BodyFrameNow();
+            const bool ready = game.alive && !game.Down() && !game.pinned;
+            const std::uintptr_t active = game.GetActiveWeapon();
+            const int activeSlot = game.SlotOfTag(active);
+            s.nowMs = nowMs;
+            s.watched = ready && frame.valid;
+            s.classic = ClassicGameplayActive();
+            s.activeItem = active;
+            s.activeSlot = activeSlot;
+            for (int slot = 0; slot < 5; ++slot) s.slotItem[slot] = game.Weapon_GetSlot(slot);
+            const bool itemLeft = ItemHandIsPhysicalLeft();
+            const int itemHand = itemLeft ? 0 : 1;
+            s.itemHandLeft = itemLeft;
+            s.stowedItem = m_ChestSlungWeapon;
+            s.toggleHeld = m_GripToggleEnabled && m_GripToggle.Held();
+            s.gripDown[itemHand] = m_WeaponGripPhysicalDown;
+            s.gripDown[1 - itemHand] = in.grip[1 - itemHand];
+            const bool stowed = activeSlot >= 0 && StowedSlot() == activeSlot;
+            const int heldSlot = stowed ? -1 : activeSlot;
+            const bool carryingOther = active != 0u && activeSlot < 0;
+            s.handEmpty[itemHand] = heldSlot < 0 && !carryingOther;
+            s.handEmpty[1 - itemHand] = !m_VrHandsTwoHandedGripActive;
+            if (s.watched)
+            {
+                std::uint32_t mask = game.OccupiedMask();
+                if (heldSlot >= 0) mask &= ~(1u << heldSlot);
+                const hol::BodyItems* const freeItems = in.loc[1 - itemHand] == Loc::Foregrip ? nullptr : &m_HolsterBodyItems;
+                s.holsterUnderHand[itemHand] = static_cast<int>(hol::FindZone(frame, m_HolsterLayout,
+                    HandPos(frame, in, itemHand), mask, nullptr, &m_HolsterBodyItems));
+                s.holsterUnderHand[1 - itemHand] = static_cast<int>(hol::FindZone(frame, m_HolsterLayout,
+                    HandPos(frame, in, 1 - itemHand), mask, nullptr, freeItems));
+            }
+            s.inOwnHolster = m_HolsterHandInOwnZone;
+            s.refusedCount = m_HolsterDrawRefusedCount;
+            s.stowCount = stows;
+            s.takeCount = unstows;
+            s.dropSendCount = dropRequests;
+            invariantSample = s;
         }
 
         // =====================================================================
@@ -873,7 +1031,7 @@ namespace sim
             s.inGame = true;
             s.alive = game.alive;
             s.firstPerson = true;
-            s.incapacitated = game.incap;
+            s.incapacitated = game.Down();
             s.ledge = game.ledge;
             s.controlledBySI = game.pinned;
             const std::uintptr_t activeTag = game.GetActiveWeapon();
@@ -1000,7 +1158,7 @@ namespace sim
             const bool holsterGripHoldMode = m_HolsterReleaseDropEnabled && m_BodyGripInventoryEnabled &&
                 m_HolsterPavlovLayoutEnabled;
             const bool gripPickupEligible = gameplay && (m_GripReleaseDropEnabled || holsterGripHoldMode) && physicalServer &&
-                !game.incap && !game.pinned;
+                !game.Down() && !game.pinned;
             const bool pistolInventorySession = gameplay && inventoryItem && m_DualPistolsIndependentHandsEnabled &&
                 activeWeaponId == kPistol;
             const bool pistolGripMode = pistolInventorySession && gripPickupEligible && manualThrowInputActive;
@@ -1029,7 +1187,7 @@ namespace sim
 
             const bool firearmOrMelee = SlotForWeaponId(activeWeaponId) == 0 || SlotForWeaponId(activeWeaponId) == 1;
             const bool gripDropEligible = physicalServer && gameplay && (m_GripReleaseDropEnabled || holsterGripHoldMode) &&
-                manualThrowInputActive && inventoryItem && !game.incap && !game.pinned &&
+                manualThrowInputActive && inventoryItem && !game.Down() && !game.pinned &&
                 l4d2vr_grip::CanReleaseInventoryItem(firearmOrMelee, physicalAttackDown, s_manualCarryThrowPhysicalAttackDown,
                     physicalUseDown, s_manualInventoryThrowArmed);
             const bool gripDropHere = !m_HolsterHandInOwnZone && !m_HolsterHandOverOtherZone;

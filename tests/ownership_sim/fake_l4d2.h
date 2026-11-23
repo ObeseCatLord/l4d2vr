@@ -145,6 +145,9 @@ namespace sim
         }
         int ActiveSlot() const { return SlotOfTag(GetActiveWeapon()); }
         int ActiveWeaponId() const { return WeaponIdOf(GetActiveWeapon()); }
+        // Hanging from a ledge is an incapacitated state for the client
+        // (m_isIncapacitated is set with m_isHangingFromLedge).
+        bool Down() const { return incap || ledge; }
         bool CarriedPropActive() const { return carried.tag != 0u && active == carried.tag; }
         unsigned OccupiedMask() const
         {

@@ -25,6 +25,46 @@ namespace l4d2vr_reload_rules
     // launcher (21), M60 (37) and chainsaw (20) keep the stock reload.
     inline constexpr bool UsesPhysicalReload(int id) { return IsShellFed(id) || HasDetachableMagazine(id); }
 
+    // ---- 2.0.15: a draw the game refuses because the gun is out of ammo ----
+    // L4D2 does not deploy a firearm with an empty clip and no reserve. The
+    // pistols and the magnum have infinite reserve; throwables and medical
+    // items are used up (removed) instead. The player gets a clear notice.
+    inline constexpr bool IsAmmoFirearm(int id)
+    {
+        return UsesPhysicalReload(id) || id == 21 || id == 37;
+    }
+    inline bool DrawRefusedOutOfAmmo(int weaponId, int clip, int reserve, bool infiniteReserve)
+    {
+        if (!IsAmmoFirearm(weaponId) || IsSidearm(weaponId) || infiniteReserve) return false;
+        return clip == 0 && reserve == 0;   // -1: not read
+    }
+    inline const char* WeaponDisplayName(int id)
+    {
+        switch (id)
+        {
+        case 1: return "Pistol";
+        case 2: return "SMG";
+        case 3: return "Pump shotgun";
+        case 4: return "Auto shotgun";
+        case 5: return "M16";
+        case 6: return "Hunting rifle";
+        case 7: return "Silenced SMG";
+        case 8: return "Chrome shotgun";
+        case 9: return "Desert rifle";
+        case 10: return "Military sniper";
+        case 11: return "SPAS shotgun";
+        case 21: return "Grenade launcher";
+        case 26: return "AK-47";
+        case 32: return "Magnum";
+        case 33: return "MP5";
+        case 34: return "SG552";
+        case 35: return "AWP";
+        case 36: return "Scout";
+        case 37: return "M60";
+        default: return "The gun";
+        }
+    }
+
     // ---- Issue 2a: "finished loading" is a fresh press -------------------------
     // The bolt/pump stage of a shell gun is armed only by a new press of the
     // interaction input (or the pump fore-end grip), never by the input that

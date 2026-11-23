@@ -1,5 +1,6 @@
 // 2.0.12 (s12 review): reload state-machine rules for every weapon class.
 #include "../L4D2VR/vr_reload_rules.h"
+#include <string>
 #include "../L4D2VR/vr_magazine_policy.h"
 #include <cstdio>
 #include <cstdlib>
@@ -246,8 +247,29 @@ static void HandPullStateMachine()
     Check(pull.Update(true, 0.09f, 0.0f, 0.06f, 0.10f) == MagazineHandPull::State::Aborted, "an aborted pull stays aborted");
 }
 
+// 2.0.15: the s15 desert rifle (clip 0, reserve 0) cannot be drawn: the
+// player is told it is out of ammo. Sidearms, throwables and unread values never.
+static void DrawRefusedOutOfAmmoNotice()
+{
+    Check(DrawRefusedOutOfAmmo(9, 0, 0, false), "DrawRefusedOutOfAmmo(9, 0, 0, false)");                 // desert rifle 0/0
+    Check(std::string(WeaponDisplayName(9)) + " is out of ammo" == "Desert rifle is out of ammo", "std::string(WeaponDisplayName(9)) + \" is out of ammo\" == \"Desert rifle is out of ammo\"");
+    Check(DrawRefusedOutOfAmmo(4, 0, 0, false), "DrawRefusedOutOfAmmo(4, 0, 0, false)");                 // auto shotgun 0/0
+    Check(DrawRefusedOutOfAmmo(21, 0, 0, false), "DrawRefusedOutOfAmmo(21, 0, 0, false)");                // grenade launcher
+    Check(DrawRefusedOutOfAmmo(37, 0, 0, false), "DrawRefusedOutOfAmmo(37, 0, 0, false)");                // M60
+    Check(!DrawRefusedOutOfAmmo(4, 10, 57, false), "!DrawRefusedOutOfAmmo(4, 10, 57, false)");              // the s15 auto shotgun had ammo
+    Check(!DrawRefusedOutOfAmmo(9, 0, 5, false), "!DrawRefusedOutOfAmmo(9, 0, 5, false)");                // reserve left: a reload, not "out"
+    Check(!DrawRefusedOutOfAmmo(9, 0, 0, true), "!DrawRefusedOutOfAmmo(9, 0, 0, true)");                 // sv_infinite_ammo
+    Check(!DrawRefusedOutOfAmmo(32, 0, 0, false), "!DrawRefusedOutOfAmmo(32, 0, 0, false)");               // the magnum never runs out
+    Check(!DrawRefusedOutOfAmmo(1, 0, 0, false), "!DrawRefusedOutOfAmmo(1, 0, 0, false)");                // the pistol
+    Check(!DrawRefusedOutOfAmmo(13, 0, 0, false), "!DrawRefusedOutOfAmmo(13, 0, 0, false)");               // a molotov is not a gun
+    Check(!DrawRefusedOutOfAmmo(9, -1, -1, false), "!DrawRefusedOutOfAmmo(9, -1, -1, false)");              // nothing read
+    Check(!DrawRefusedOutOfAmmo(9, 0, -1, false), "!DrawRefusedOutOfAmmo(9, 0, -1, false)");
+    Check(std::string(WeaponDisplayName(999)) == "The gun", "std::string(WeaponDisplayName(999)) == \"The gun\"");
+}
+
 int main()
 {
+    DrawRefusedOutOfAmmoNotice();
     FinishLoadingIsEdgeTriggered();
     PouchPerWeapon();
     PouchBoltArbitration();

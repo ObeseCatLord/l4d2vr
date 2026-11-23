@@ -2037,8 +2037,31 @@ void VR::ProcessInput()
                         m_HolsterDrawWatchSlot = -1;
                     else if (watchNowMs - m_HolsterDrawWatchMs > 300u)
                     {
-                        Game::logMsg("[VR][Holster] draw of slot%d refused by the game (active slot%d): cleared",
-                            m_HolsterDrawWatchSlot + 1, activeSlot + 1);
+                        // 2.0.15: say why. L4D2 does not deploy a firearm with an
+                        // empty clip and no reserve: tell the player in the headset.
+                        int refusedId = 0, refusedClip = -1, refusedReserve = -1;
+                        C_WeaponCSBase* const refused = localPlayer
+                            ? static_cast<C_WeaponCSBase*>(localPlayer->Weapon_GetSlot(m_HolsterDrawWatchSlot)) : nullptr;
+                        if (refused)
+                        {
+                            refusedId = static_cast<int>(refused->GetWeaponID());
+                            int ammoType = -1;
+                            if (!SafeReadInt(reinterpret_cast<const unsigned char*>(refused), kClip1Offset, refusedClip))
+                                refusedClip = -1;
+                            if (SafeReadInt(reinterpret_cast<const unsigned char*>(refused), kPrimaryAmmoTypeOffset, ammoType) &&
+                                ammoType >= 0 && ammoType < 32 &&
+                                !SafeReadInt(reinterpret_cast<const unsigned char*>(localPlayer),
+                                    kAmmoArrayOffset + ammoType * static_cast<int>(sizeof(int)), refusedReserve))
+                                refusedReserve = -1;
+                        }
+                        const bool infiniteAmmo = m_Game && m_Game->GetConVarIntDirect("sv_infinite_ammo", -1) > 0;
+                        const bool outOfAmmo = l4d2vr_reload_rules::DrawRefusedOutOfAmmo(refusedId, refusedClip,
+                            refusedReserve, infiniteAmmo);
+                        Game::logMsg("[VR][Holster] draw of slot%d refused by the game (active slot%d, weaponId=%d clip=%d reserve=%d%s): cleared",
+                            m_HolsterDrawWatchSlot + 1, activeSlot + 1, refusedId, refusedClip, refusedReserve,
+                            outOfAmmo ? ", out of ammo" : "");
+                        if (outOfAmmo)
+                            ShowHudNotice(std::string(l4d2vr_reload_rules::WeaponDisplayName(refusedId)) + " is out of ammo");
                         TriggerPhysicalHandHapticPulse(m_HolsterDrawWatchPhysicalLeft, 0.015f, 60.0f, 0.25f, 2);
                         m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
                         m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);

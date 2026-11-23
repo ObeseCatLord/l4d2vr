@@ -1518,6 +1518,8 @@ public:
     void ApplyGameplayModeOverrides(bool classic);
     void ResetPhysicalStateForClassic();
     bool GetGameplayModeNotice(std::string& text) const;
+    // 2.0.15: a short in-headset notice on the same panel (e.g. a gun out of ammo).
+    void ShowHudNotice(const std::string& text, uint64_t durationMs = kGameplayModeNoticeMs);
 	bool m_MagazineReleaseButtonRequired = true;
 	bool m_MagazineInteractionAutoEjectWhenEmpty = false;
 	bool m_MagazineEmptyGlowEnabled = true;

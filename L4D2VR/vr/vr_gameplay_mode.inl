@@ -236,6 +236,13 @@ void VR::UpdateGameplayMode(bool inGame)
     }
 }
 
+void VR::ShowHudNotice(const std::string& text, uint64_t durationMs)
+{
+    std::lock_guard<std::mutex> lock(m_GameplayModeNoticeMutex);
+    m_GameplayModeNoticeText = text;
+    m_GameplayModeNoticeUntilMs = GetTickCount64() + durationMs;
+}
+
 bool VR::GetGameplayModeNotice(std::string& text) const
 {
     std::lock_guard<std::mutex> lock(m_GameplayModeNoticeMutex);

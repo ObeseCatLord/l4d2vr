@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 using namespace l4d2vr_item_hand;
 
@@ -192,9 +193,78 @@ static void TestDrawWatch()
     CHECK(!watch.Update(5u, 10u, false, 5000u));
 }
 
+// 2.0.15 (s15 bug 1): the free hand's draw changes the hands only when the
+// game has switched to the drawn slot; a refused draw moves nothing.
+static void TestFreeDrawLandsBeforeHandsChange()
+{
+    FreeDraw draw;
+    CHECK(draw.Update(1, 10u, 0u) == FreeDraw::Result::None);   // idle
+    // Magnum (tag 10) active in slot2 (index 1); the left hand draws slot1.
+    draw.Start(0, true, 10u, 1000u);
+    CHECK(draw.Active() && draw.Slot() == 0 && draw.PhysicalLeft());
+    CHECK(draw.Update(1, 10u, 1016u) == FreeDraw::Result::None);  // not switched yet: no hand change
+    CHECK(draw.Update(0, 20u, 1050u) == FreeDraw::Result::Landed); // the shotgun is active
+    CHECK(!draw.Active() && draw.Update(0, 20u, 1060u) == FreeDraw::Result::None);
+    // The game refuses (empty gun): nothing lands within the window.
+    draw.Start(0, true, 10u, 2000u);
+    CHECK(draw.Update(1, 10u, 2500u) == FreeDraw::Result::None);
+    CHECK(draw.Update(1, 10u, 2000u + FreeDraw::kTimeoutMs) == FreeDraw::Result::Refused);
+    CHECK(!draw.Active());
+    // Another item became active (a heal, a throw): not this draw.
+    draw.Start(0, true, 10u, 3000u);
+    CHECK(draw.Update(3, 30u, 3050u) == FreeDraw::Result::Refused);
+    // A reset cancels it.
+    draw.Start(2, false, 10u, 4000u);
+    draw.Cancel();
+    CHECK(!draw.Active() && draw.Slot() == -1 && draw.Update(2, 40u, 4050u) == FreeDraw::Result::None);
+
+    // The landed draw adopts the squeeze: the new item hand holds the item
+    // (toggle grip held, no fresh press that could put it straight back).
+    CHECK(ChangesHands(Reason::FreeHandDraw) && AdoptsGrip(Reason::FreeHandDraw));
+    Switch sw;
+    bool swapped = false;
+    Reason reason = Reason::None;
+    CHECK(!sw.Pending());                         // nothing is requested while the draw is in flight
+    sw.Request(SwappedForPhysicalHand(false, true), Reason::FreeHandDraw);
+    CHECK(sw.Commit(swapped, reason) && swapped && reason == Reason::FreeHandDraw);
+    CHECK(ItemHandIsPhysicalLeft(false, swapped));
+    l4d2vr_grip_toggle::Toggle toggle;
+    toggle.Adopt(true, true);
+    CHECK(toggle.Held());
+    l4d2vr_grip_toggle::Input in{};
+    in.enabled = true;
+    in.active = true;
+    in.ready = true;
+    in.rawDown = true;
+    in.heldItemTag = 20u;
+    in.nowMs = 5000u;
+    CHECK(toggle.Update(in));                     // still squeezing: held
+    in.rawDown = false;
+    in.nowMs = 5100u;
+    CHECK(toggle.Update(in));                     // let go: a toggle grip keeps it
+    CHECK(std::string(ReasonName(Reason::FreeHandDraw)) == "free-hand draw");
+}
+
+// 2.0.15: every holster press that takes nothing says why.
+static void TestPressRefusal()
+{
+    CHECK(ClassifyPress(true, true, true, 0, false) == PressRefusal::None);
+    CHECK(ClassifyPress(false, true, true, 0, false) == PressRefusal::NotReady);
+    CHECK(ClassifyPress(true, false, true, 0, false) == PressRefusal::NoBodyFrame);
+    CHECK(ClassifyPress(true, true, true, -1, false) == PressRefusal::NoHolsterInReach);
+    // The magnum hand at the shotgun's holster: only an empty hand takes.
+    CHECK(ClassifyPress(true, true, false, 0, false) == PressRefusal::HandHolds);
+    // The magnum hand at its own hip: that is the put-away, not a refusal of a take.
+    CHECK(ClassifyPress(true, true, false, -1, true) == PressRefusal::OwnHolster);
+    for (int r = 0; r <= static_cast<int>(PressRefusal::OwnHolster); ++r)
+        CHECK(PressRefusalName(static_cast<PressRefusal>(r))[0] != '?');
+}
+
 int main()
 {
     TestDrawWatch();
+    TestFreeDrawLandsBeforeHandsChange();
+    TestPressRefusal();
     TestMapping();
     TestSwitchCommitsOnce();
     TestOnlyTakesChangeHands();

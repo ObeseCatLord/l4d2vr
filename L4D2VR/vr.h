@@ -2469,6 +2469,7 @@ public:
 	bool m_ItemHandForceGripUpFrame = false; // a holster draw: the new item hand presses afresh next frame
 	bool m_ItemHandFreshPress = false;       // 2.0.11: ... and the toggle forgets the old hand's raw grip
 	l4d2vr_item_hand::DrawWatch m_ItemHandDrawWatch; // 2.0.11: undo a free-hand draw that never drew
+	l4d2vr_item_hand::FreeDraw m_FreeHandDraw;      // 2.0.15: the free hand's draw; the hands change when it lands
 	l4d2vr_item_hand::OwnerHands m_ItemOwners;      // 2.0.12: the hand each item returns to after a game-side switch
 	// 2.0.12 (review s12 G4): a holster draw the game refuses.
 	int m_HolsterDrawWatchSlot = -1;

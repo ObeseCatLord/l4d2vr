@@ -14,6 +14,8 @@ void VR::RequestItemHand(bool physicalLeft, l4d2vr_item_hand::Reason reason)
     // Only the draw the watch belongs to (or its own undo) keeps it running.
     if (reason != l4d2vr_item_hand::Reason::HolsterDraw)
         m_ItemHandDrawWatch.Cancel();
+    if (reason == l4d2vr_item_hand::Reason::Reset)
+        m_FreeHandDraw.Cancel();
     m_ItemHandSwitch.Request(l4d2vr_item_hand::SwappedForPhysicalHand(m_LeftHanded, physicalLeft), reason);
 }
 
@@ -146,7 +148,7 @@ void VR::UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserve
                     slot = i;
             const l4d2vr_item_hand::OwnerHands::Decision decision = m_ItemOwners.Update(
                 reinterpret_cast<uintptr_t>(active), slot, ItemHandIsPhysicalLeft(), m_LeftHanded,
-                m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active(),
+                m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active() || m_FreeHandDraw.Active(),
                 m_RenderPlayerIncap.load(std::memory_order_relaxed), akimbo, nowMs);
             if (decision.autoSwitch)
             {

@@ -29,6 +29,7 @@ namespace l4d2vr_item_hand
         Reset,            // death, spectating, VR off, mouse mode, option off
         DrawCancel,       // 2.0.11: a free-hand holster draw that never drew: the item returns to its hand
         AutoReturn,       // 2.0.12: the game switched the active item by itself: it goes to the hand that last held it
+        FreeHandDraw,     // 2.0.15: the free hand's holster draw landed (the game switched): the drawn item goes to that hand
     };
 
     inline const char* ReasonName(Reason reason)
@@ -41,6 +42,7 @@ namespace l4d2vr_item_hand
         case Reason::Reset: return "reset";
         case Reason::DrawCancel: return "draw cancelled";
         case Reason::AutoReturn: return "auto return";
+        case Reason::FreeHandDraw: return "free-hand draw";
         default: return "none";
         }
     }
@@ -50,7 +52,7 @@ namespace l4d2vr_item_hand
     {
         return reason == Reason::HolsterDraw || reason == Reason::SlingTake ||
             reason == Reason::SelfTest || reason == Reason::Reset || reason == Reason::DrawCancel ||
-            reason == Reason::AutoReturn;
+            reason == Reason::AutoReturn || reason == Reason::FreeHandDraw;
     }
 
     // The new item hand already squeezes what it took (the slung or stowed
@@ -61,7 +63,7 @@ namespace l4d2vr_item_hand
     inline bool AdoptsGrip(Reason reason)
     {
         return reason == Reason::SlingTake || reason == Reason::SelfTest || reason == Reason::DrawCancel ||
-            reason == Reason::AutoReturn;
+            reason == Reason::AutoReturn || reason == Reason::FreeHandDraw;
     }
 
     // 2.0.12 (review s12 issue 15, E13, G5): every item remembers the physical
@@ -150,6 +152,96 @@ namespace l4d2vr_item_hand
         std::uint64_t m_ModMs = 0u;
         bool m_ModValid = false;
     };
+
+    // 2.0.15 (s15 bug 1): a free-hand holster draw. 2.0.11-2.0.14 moved the
+    // item hand to the drawing hand first and let the weapon-hand holster
+    // logic issue the draw a frame later. Since 2.0.12 that logic only draws
+    // for an EMPTY hand, and the hand now counted as holding the still-active
+    // item (the magnum), so no draw was ever sent: the held item visibly
+    // jumped to the drawing hand for the squeeze and came back ~300 ms later.
+    // Now the draw is sent at once and the hands change only when the game
+    // has switched to the drawn slot: the held item never changes hands, and a
+    // refused draw moves nothing.
+    class FreeDraw
+    {
+    public:
+        static constexpr std::uint64_t kTimeoutMs = 1000u;
+        enum class Result : std::uint8_t { None = 0, Landed, Refused };
+        void Start(int slot, bool physicalLeft, std::uintptr_t previousItem, std::uint64_t nowMs)
+        {
+            m_Active = slot >= 0;
+            m_Slot = slot;
+            m_PhysicalLeft = physicalLeft;
+            m_PreviousItem = previousItem;
+            m_StartMs = nowMs;
+        }
+        void Cancel() { m_Active = false; m_Slot = -1; }
+        bool Active() const { return m_Active; }
+        int Slot() const { return m_Active ? m_Slot : -1; }
+        bool PhysicalLeft() const { return m_PhysicalLeft; }
+        // activeSlot: the slot of the active item (-1 none); activeItem: its tag.
+        // Landed once the drawn slot is active (a new item); Refused after the
+        // timeout, or when another item became active instead.
+        Result Update(int activeSlot, std::uintptr_t activeItem, std::uint64_t nowMs, std::uint64_t timeoutMs = kTimeoutMs)
+        {
+            if (!m_Active)
+                return Result::None;
+            if (activeSlot == m_Slot && activeItem != 0u && activeItem != m_PreviousItem)
+            {
+                Cancel();
+                return Result::Landed;
+            }
+            const bool otherItem = activeItem != 0u && activeItem != m_PreviousItem;
+            if (otherItem || (nowMs >= m_StartMs && nowMs - m_StartMs >= timeoutMs))
+            {
+                Cancel();
+                return Result::Refused;
+            }
+            return Result::None;
+        }
+
+    private:
+        bool m_Active = false;
+        bool m_PhysicalLeft = false;
+        int m_Slot = -1;
+        std::uintptr_t m_PreviousItem = 0u;
+        std::uint64_t m_StartMs = 0u;
+    };
+
+    // 2.0.15: why a holster squeeze takes nothing (one log line per press).
+    enum class PressRefusal : std::uint8_t
+    {
+        None = 0,         // it takes (or puts the held item away)
+        NotReady,         // incapacitated, pinned, a menu, a dual reload
+        NoBodyFrame,
+        NoHolsterInReach,
+        HandHolds,        // only an empty hand takes from the body (2.0.12)
+        OwnHolster,       // the hand is at its own item's holster: that puts it away
+    };
+    inline const char* PressRefusalName(PressRefusal r)
+    {
+        switch (r)
+        {
+        case PressRefusal::None: return "takes";
+        case PressRefusal::NotReady: return "not ready (incapacitated, pinned, menu or dual reload)";
+        case PressRefusal::NoBodyFrame: return "no body frame";
+        case PressRefusal::NoHolsterInReach: return "no holster in reach";
+        case PressRefusal::HandHolds: return "the hand holds an item (only an empty hand takes; put it away at its holster or use the other hand)";
+        case PressRefusal::OwnHolster: return "own holster (puts the held item away)";
+        }
+        return "?";
+    }
+    // zoneUnderHand: the holster an empty hand would take from (-1 none);
+    // inOwnHolster: the held item's own holster is under the hand.
+    inline PressRefusal ClassifyPress(bool ready, bool frameValid, bool handEmpty, int zoneUnderHand, bool inOwnHolster)
+    {
+        if (!ready) return PressRefusal::NotReady;
+        if (!frameValid) return PressRefusal::NoBodyFrame;
+        if (inOwnHolster) return PressRefusal::OwnHolster;
+        if (zoneUnderHand < 0) return PressRefusal::NoHolsterInReach;
+        if (!handEmpty) return PressRefusal::HandHolds;
+        return PressRefusal::None;
+    }
 
     // 2.0.11: a free-hand holster draw moves the item hand first and draws one
     // or two frames later through the weapon-hand holster logic. If that draw

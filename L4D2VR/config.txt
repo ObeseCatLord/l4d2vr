@@ -582,6 +582,9 @@ HolsterGrabRequiresEmptyHand=true
 // from the holster root (0.60 m below your eyes in forefront, 0.75 m in pavlov), e.g. 0.05,0.15,0.29.
 HolsterGrenadeOffsetMeters=auto
 HolsterMagPouchOffsetMeters=auto
+// 2.0.15: shotgun shells come from their own pouch at the centre of the chest (Forefront's slug pouch), in view
+// when you look down. auto = the layout's place, or forward,toward-your-gun-hand,up metres from the holster root.
+HolsterShellPouchOffsetMeters=auto
 HolsterItemsVisible=true
 // No weapon switch plays the draw animation: the item is simply in your hand.
 HolsterInstantDraw=true

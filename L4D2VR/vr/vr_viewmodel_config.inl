@@ -3468,6 +3468,7 @@ void VR::ParseConfigFileUnlocked()
         };
         offsetOverride("HolsterGrenadeOffsetMeters", m_HolsterLayout.socket[l4d2vr_holster::SlotIndex(l4d2vr_holster::Zone::Throwable)]);
         offsetOverride("HolsterMagPouchOffsetMeters", m_HolsterLayout.magPouch);
+        offsetOverride("HolsterShellPouchOffsetMeters", m_HolsterLayout.shellPouch);
         // Review s12 7a / G1: only an empty hand takes from the body.
         m_HolsterGrabRequiresEmptyHand = getBool("HolsterGrabRequiresEmptyHand", true);
     }

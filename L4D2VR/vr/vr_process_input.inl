@@ -1798,6 +1798,13 @@ void VR::ProcessInput()
             // 2.0.14 (pavlov layout): the sidearm's hip is no magazine pouch
             // while the sidearm hangs there.
             m_PavlovSidearmOnBody.store((occupiedMask & 2u) != 0u && heldSlot != 1, std::memory_order_release);
+            // 2.0.15 (s15 bug 3): a shell-fed gun in the hand takes its shells
+            // from the shell pouch (centre chest), not the magazine pouch.
+            {
+                C_BaseCombatWeapon* const held = localPlayer && heldSlot >= 0 ? localPlayer->GetActiveWeapon() : nullptr;
+                m_HolsterLayout.shellPouchActive = held && l4d2vr_reload_rules::IsShellFed(
+                    static_cast<int>(reinterpret_cast<C_WeaponCSBase*>(held)->GetWeaponID()));
+            }
             // The active item is in the hand (or stowed, taken back by
             // UpdateChestSling): only the other occupied slots are drawn here.
             const std::uint32_t drawableMask =

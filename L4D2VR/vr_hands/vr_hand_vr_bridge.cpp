@@ -875,7 +875,7 @@ namespace
         // fixed ammo pouch). When the other hand holds the gun (vr_item_hand.h)
         // the free hand reaches across the chest for it: mirroring it would put
         // it on top of the grenade holster.
-        const Vector pouchLocal = vr->m_HolsterLayout.magPouch;
+        const Vector pouchLocal = l4d2vr_holster::PouchLocal(vr->m_HolsterLayout);
         point = l4d2vr_holster::RootToWorld(frame, pouchLocal);
         // 2.0.14 (pavlov layout, Physical): both hips are pouches; the spare is
         // at the hip the support hand reaches (UpdateMagazineInteraction).
@@ -12289,7 +12289,7 @@ void VR::BuildDebugInteractionVolumes(std::vector<l4d2vr_debug_volumes::Line<Vec
                 pose.axisZ, c - h - m, c + h + m);
         }
         // Magazine / shell pouch reach.
-        const Vector pouch = l4d2vr_holster::RootToWorld(frame, layout.magPouch);
+        const Vector pouch = l4d2vr_holster::RootToWorld(frame, l4d2vr_holster::PouchLocal(layout));
         const bool atPouch = (hands[0] - pouch).Length() <= layout.magPouchReachMeters * s ||
             (hands[1] - pouch).Length() <= layout.magPouchReachMeters * s;
         b.Sphere(Kind::Pouch, atPouch ? State::Inside : State::Idle, pouch, layout.magPouchReachMeters * s, 16);

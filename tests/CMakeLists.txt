@@ -1225,3 +1225,15 @@ if(MSVC)
     target_compile_options(vr_pavlov_feel_tests PRIVATE /W4 /WX)
 endif()
 add_test(NAME vr_pavlov_feel COMMAND vr_pavlov_feel_tests)
+# Audit s15: the ownership / holster / grip / drop / owner / watchdog headers
+# composed, against a fake L4D2 inventory (tests/ownership_sim). Passes while
+# the violations found equal tests/ownership_sim/known_violations.inc; a new
+# one fails. `vr_ownership_composed_tests --full --report` runs every
+# configuration at depth 3 and prints each violation's minimal sequence.
+add_executable(vr_ownership_composed_tests vr_ownership_composed_tests.cpp)
+target_compile_features(vr_ownership_composed_tests PRIVATE cxx_std_17)
+target_include_directories(vr_ownership_composed_tests SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../L4D2VR/sdk)
+if(MSVC)
+    target_compile_options(vr_ownership_composed_tests PRIVATE /W4 /WX)
+endif()
+add_test(NAME vr_ownership_composed COMMAND vr_ownership_composed_tests)

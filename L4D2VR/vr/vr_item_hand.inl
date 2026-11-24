@@ -166,7 +166,6 @@ void VR::UpdateItemHandFollowsGame()
             RequestItemHand(entry.physicalLeft, l4d2vr_item_hand::Reason::FreeHandDraw);
             m_ItemOwners.Note(entry.slot, entry.physicalLeft, entry.target);
             m_HolsterGrab.Reset();
-            m_FreeHandDrawLandedAtMs = nowMs;
             Game::logMsg("[VR][Holster] free-hand draw of slot%d landed: it goes to the %s hand",
                 entry.slot + 1, entry.physicalLeft ? "left" : "right");
         }

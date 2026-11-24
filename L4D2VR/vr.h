@@ -2479,7 +2479,6 @@ public:
 	bool m_ItemHandFreshPress = false;       // 2.0.11: ... and the toggle forgets the old hand's raw grip
 	l4d2vr_item_hand::DrawWatch m_ItemHandDrawWatch; // 2.0.11: undo a free-hand draw that never drew
 	l4d2vr_item_hand::FreeDraw m_FreeHandDraw;      // 2.0.15: the free hand's draw; the hands change when it lands
-	uint64_t m_FreeHandDrawLandedAtMs = 0u;          // 2.0.15 (s15 F11)
 	bool m_ItemHandCachedObserver = true;            // 2.0.15: last ProcessInput's view (UpdateItemHandFollowsGame)
 	bool m_ItemHandCachedAkimbo = false;
 	l4d2vr_item_hand::OwnerHands m_ItemOwners;      // 2.0.12: the hand each item returns to after a game-side switch

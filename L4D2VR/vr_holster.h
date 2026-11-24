@@ -1176,6 +1176,10 @@ namespace l4d2vr_holster
         // takes an item from the body. A hand that holds something only puts
         // its own item away at its own holster.
         bool handEmpty = true;
+        // 2.0.15 (s15 #3, Classic): holsters are pure selectors. A squeeze in a
+        // zone selects that slot once; nothing is held, a release does nothing
+        // (no put-back, no switch to another slot).
+        bool selectOnly = false;
     };
 
     struct GrabOutput
@@ -1209,6 +1213,27 @@ namespace l4d2vr_holster
             const bool pressed = in.gripDown && !m_WasDown;
             const bool released = !in.gripDown && m_WasDown;
             m_WasDown = in.gripDown;
+
+            if (in.selectOnly)
+            {
+                m_Holding = false;
+                m_HeldSlot = -1;
+                if (pressed && in.handZone != Zone::None && SlotIndex(in.handZone) != in.activeSlot)
+                    out.selectSlot = SlotIndex(in.handZone);
+                return out;
+            }
+
+            // 2.0.15 (s15 #2): an item that came into the hand while the grip was
+            // already down (the stowed item taken back by this hand, a pickup the
+            // grip adopted) is held by that grip: its release inside the item's own
+            // holster puts it away. Before, the press edge had happened while the
+            // hand was still empty, so nothing was held and the first squeeze back
+            // in the holster did nothing (a second squeeze was needed).
+            if (in.gripDown && !pressed && !m_Holding && in.activeSlot >= 0)
+            {
+                m_Holding = true;
+                m_HeldSlot = in.activeSlot;
+            }
 
             if (pressed && in.handZone != Zone::None && in.handEmpty)
             {

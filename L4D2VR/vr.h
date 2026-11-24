@@ -1474,6 +1474,11 @@ public:
 
 	bool m_ManualThrowEnabled = true;
 	bool m_GripReleaseDropEnabled = false;
+	// 2.0.15 (s15 #4): an empty hand squeezing a world item picks it up (Physical;
+	// Classic uses Use). Separate from GripReleaseDropEnabled, which used to
+	// switch hand pickups off together with dropping.
+	bool m_HandContactPickupEnabled = true;
+	bool HandContactPickupActive() const { return m_GripReleaseDropEnabled || m_HandContactPickupEnabled; }
     std::atomic<unsigned> m_ServerPhysicalInteractionVersion{ 0u };
     std::atomic<uint32_t> m_ServerFeatureMask{ 0u };
     bool ServerFeature(uint32_t bit) const

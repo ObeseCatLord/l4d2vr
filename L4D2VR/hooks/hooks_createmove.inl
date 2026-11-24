@@ -1250,7 +1250,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 			const bool weaponGripDown = (weaponGripInputState & 2u) != 0u;
             const uint32_t gripNowMs = static_cast<uint32_t>(GetTickCount64());
             const uint32_t probeLeftGrip = m_VR->m_PistolOffhandGripState.load(std::memory_order_acquire);
-            if (gripSession.gameplay && m_VR->m_GripReleaseDropEnabled &&
+            if (gripSession.gameplay && m_VR->HandContactPickupActive() &&
                 ((weaponGripActionActive && weaponGripDown) || (probeLeftGrip & 3u) == 3u))
             {
                 if (weaponGripActionActive && weaponGripDown)
@@ -1266,7 +1266,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             const bool holsterGripHoldMode = m_VR->m_HolsterReleaseDropEnabled &&
                 m_VR->m_BodyGripInventoryEnabled && m_VR->m_HolsterPavlovLayoutEnabled;
             const bool gripPickupEligible = gripSession.gameplay &&
-                (m_VR->m_GripReleaseDropEnabled || holsterGripHoldMode) &&
+                (m_VR->HandContactPickupActive() || holsterGripHoldMode) &&
                 l4d2vr_wire::SupportsPhysicalVersion(m_VR->m_ServerPhysicalInteractionVersion.load(std::memory_order_acquire)) &&
                 m_VR->m_IsVREnabled && m_VR->m_EncodeVRUsercmd && s_ServerUnderstandsVR &&
                 !m_VR->m_ForceNonVRServerMovement && !m_VR->m_SuppressPlayerInput &&
@@ -1329,7 +1329,12 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             if ((s_holsterDrawPickup.Update(holsterDrawEligible, weaponGripActionActive, weaponGripDown, false,
                     gripNowMs, activeWeaponTag) & l4d2vr_physical::PickupIntent::AdoptWeapon) != 0u)
                 s_pendingGripAdoption = activeWeaponTag;
-            const unsigned pickupResult = s_gripPickup.Update(rightPickupAllowed && !useLeft,
+            // 2.0.15 (s15 #4): only an empty item hand picks a world item up
+            // (Pavlov / Forefront, the same rule as the holsters): nothing in
+            // it, or its item put away (stowed on the body).
+            const bool itemHandEmptyForPickup = !m_VR->m_HolsterGrabRequiresEmptyHand || activeWeaponTag == 0u ||
+                emptyHandsPlaceholderActive || m_VR->m_ChestSlungWeapon.load(std::memory_order_acquire) == activeWeaponTag;
+            const unsigned pickupResult = s_gripPickup.Update(rightPickupAllowed && !useLeft && itemHandEmptyForPickup,
                 weaponGripActionActive, weaponGripDown,
                 pickupOffer != 0u && gripNowMs - pickupOffer <= 100u,
                 gripNowMs, activeWeaponTag);

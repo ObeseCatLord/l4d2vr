@@ -12210,8 +12210,8 @@ void VR::BuildDebugInteractionVolumes(std::vector<l4d2vr_debug_volumes::Line<Vec
     {
         b.Sphere(Kind::HandSphere, State::Idle, hands[i], l4d2vr_grab::kHandSphereRadiusMeters * s, 16);
         b.Cross(Kind::HandSphere, State::Idle, hands[i], 0.012f * s);
-        // World grip pickup volume (GripReleaseDropEnabled): a cube of the same size.
-        if (m_GripReleaseDropEnabled)
+        // World grip pickup volume (HandContactPickupEnabled): a cube of the same size.
+        if (HandContactPickupActive())
         {
             const float e = l4d2vr_grab::kHandSphereRadiusMeters * s;
             b.Box(Kind::Pickup, State::Idle, hands[i], Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1),

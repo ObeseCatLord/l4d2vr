@@ -43,6 +43,7 @@ namespace
         // always holds the active weapon.
         { "GripToggle", &VR::m_GripToggleEnabled, false },
         { "GripReleaseDropEnabled", &VR::m_GripReleaseDropEnabled, false },
+        { "HandContactPickupEnabled", &VR::m_HandContactPickupEnabled, false },
         { "HolsterReleaseDrop", &VR::m_HolsterReleaseDropEnabled, false },
         { "HolsterInstantDraw", &VR::m_HolsterInstantDraw, false },
         { "HolsterGrabRequiresEmptyHand", &VR::m_HolsterGrabRequiresEmptyHand, false },

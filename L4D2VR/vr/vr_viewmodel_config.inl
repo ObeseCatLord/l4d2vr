@@ -3337,6 +3337,7 @@ void VR::ParseConfigFileUnlocked()
     m_GameLaserSightEndOffset.z = std::clamp(m_GameLaserSightEndOffset.z, -256.0f, 256.0f);
     m_ManualThrowEnabled = getBool("ManualThrowEnabled", m_ManualThrowEnabled);
     m_GripReleaseDropEnabled = getBool("GripReleaseDropEnabled", false);
+    m_HandContactPickupEnabled = getBool("HandContactPickupEnabled", true);
     m_BodyGripInventoryEnabled = getBool("BodyGripInventoryEnabled", true);
     m_BodyGripInventoryUseModelPelvis = getBool("BodyGripInventoryUseModelPelvis", true);
     m_PhysicalReloadOnUnsupportedServers = getBool("PhysicalReloadOnUnsupportedServers", true);

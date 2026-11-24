@@ -26278,7 +26278,7 @@ namespace
     static void BeginPistolPickupAmmo(void* owner, PistolPickupAmmoContext& context)
     {
         if (!Hooks::m_VR || !Hooks::m_Game || !Hooks::m_VR->m_DualPistolsIndependentHandsEnabled ||
-            !Hooks::m_VR->m_GripReleaseDropEnabled || !ManualPistolLayoutIsVerified()) return;
+            !Hooks::m_VR->HandContactPickupActive() || !ManualPistolLayoutIsVerified()) return;
         int index = -1;
         l4d2vr_pistol::Hand pickup = l4d2vr_pistol::Hand::None;
         const bool executing = TryGetExecutingPistolPickup(owner, index, pickup);
@@ -26585,7 +26585,7 @@ static C_BaseEntity* ObjectPullGetClientNativeHighlightTarget(
 
 static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* candidate, bool left)
 {
-    if (!game || !vr || !candidate || !vr->m_GripReleaseDropEnabled)
+    if (!game || !vr || !candidate || !vr->HandContactPickupActive())
         return false;
 #ifdef _MSC_VER
     __try
@@ -26662,7 +26662,7 @@ static bool TraceGripContact(IEngineTrace* engine, const Ray_t& ray, CTraceFilte
 static void RefreshGripPickupContact(VR* vr, Game* game, C_BasePlayer* player, bool left)
 {
     if (!vr || !game || !player || !game->m_EngineTrace || !vr->m_IsVREnabled ||
-        !vr->m_GripReleaseDropEnabled || !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
+        !vr->HandContactPickupActive() || !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
         return;
     class ContactFilter final : public CTraceFilter
     {

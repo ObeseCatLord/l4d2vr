@@ -828,7 +828,7 @@ void VR::ProcessInput()
     }
     pistolOffhandGripState = offHandGripValid && offHandGripData.bActive
         ? (1u | (offHandGripDown ? 2u : 0u)) : 0u;
-    const bool leftPistolPickup = m_DualPistolsIndependentHandsEnabled && m_GripReleaseDropEnabled &&
+    const bool leftPistolPickup = m_DualPistolsIndependentHandsEnabled && HandContactPickupActive() &&
         nativePistol && !nativeDualPistols && !leftHeldPistol && offHandGripDown &&
         !m_SuppressPlayerInput && !m_MouseModeEnabled && !useButtonDown;
     m_PistolUseLeft.store(leftPistolPickup, std::memory_order_release);
@@ -1814,6 +1814,8 @@ void VR::ProcessInput()
             grabInput.gripDown = gripDown;
             grabInput.activeSlot = heldSlot;
             grabInput.occupiedMask = occupiedMask;
+            // 2.0.15 (s15 #3): Classic holsters only select (no put-back on release).
+            grabInput.selectOnly = ClassicGameplayActive();
             // 2.0.9: the items hanging on the body are grabbed anywhere on them.
             RefreshHolsterBodyItems(ready ? localPlayer : nullptr);
             const l4d2vr_holster::BodyItems* const rightItems = HolsterBodyItemsFor(false);
@@ -2148,8 +2150,11 @@ void VR::ProcessInput()
             {
                 const int slot = m_LeftHolsterRequestSlot;
                 m_LeftHolsterRequestSlot = -1;
+                // Classic: a squeeze at the active item's own holster selects it
+                // (nothing to do), it does not switch to another slot.
                 const int target = (ready && slot == activeSlot)
-                    ? l4d2vr_holster::GrabFsm::NextSlotAfterHolster(slot, occupiedMask) : (ready ? slot : -1);
+                    ? (ClassicGameplayActive() ? -1 : l4d2vr_holster::GrabFsm::NextSlotAfterHolster(slot, occupiedMask))
+                    : (ready ? slot : -1);
                 if (target >= 0 && target < l4d2vr_holster::kZoneCount && target != activeSlot)
                 {
                     if (m_HolsterGrabHapticAmplitude > 0.0f)

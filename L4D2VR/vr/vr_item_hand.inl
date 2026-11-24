@@ -169,6 +169,63 @@ void VR::UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserve
     (void)toggleApplies;
 }
 
+// Audit s15: always-on, log-only ownership invariants (vr_invariants.h). Called
+// once per frame from the end of the holster block of ProcessInput, where the
+// body frame, the slots and both hands are known. It reads state and writes
+// "[VR][Invariant] <rule>: <what was seen>" (rate limited per rule); it never
+// changes input or state. The composed harness mirrors this sampling
+// (tests/ownership_sim/glue_model.h UpdateOwnershipInvariants).
+void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const l4d2vr_holster::BodyFrame* frame,
+    int activeSlot, std::uint32_t occupiedMask, bool freeHandGripDown)
+{
+    l4d2vr_invariant::Sample s{};
+    s.nowMs = GetTickCount64();
+    s.watched = ready && localPlayer != nullptr && frame != nullptr && frame->valid;
+    s.classic = ClassicGameplayActive();
+    C_BaseCombatWeapon* const active = localPlayer ? localPlayer->GetActiveWeapon() : nullptr;
+    s.activeItem = reinterpret_cast<uintptr_t>(active);
+    s.activeSlot = activeSlot;
+    for (int slot = 0; localPlayer && slot < 5; ++slot)
+        s.slotItem[slot] = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(slot));
+    const bool itemLeft = ItemHandIsPhysicalLeft();
+    const int itemHand = itemLeft ? 0 : 1;
+    const int freeHand = 1 - itemHand;
+    s.itemHandLeft = itemLeft;
+    s.stowedItem = m_ChestSlungWeapon.load(std::memory_order_acquire);
+    s.toggleMode = m_GripToggleEnabled;
+    s.toggleHeld = m_GripToggleEnabled && m_GripToggle.Held();
+    s.gripDown[itemHand] = m_WeaponGripPhysicalDown;
+    s.gripDown[freeHand] = freeHandGripDown;
+    const bool stowed = activeSlot >= 0 && StowedSlot() == activeSlot;
+    const int heldSlot = stowed ? -1 : activeSlot;
+    const bool carryingOther = active != nullptr && activeSlot < 0;
+    s.handEmpty[itemHand] = heldSlot < 0 && !carryingOther;
+    // The free hand takes from the body only when nothing else owns its grip
+    // (vr_process_input.inl: the free-hand holster press and its empty-hand rule).
+    s.handEmpty[freeHand] = !m_VrHandsTwoHandedGripActive && !m_MagazineInteractionLeftHandHolding &&
+        !IsMagazineInteractionLeftHandActive() && !MagazineInteractionOwnsGrip(true) &&
+        !m_LeftHandPistolActive.load(std::memory_order_acquire) &&
+        !m_DualPistolsActive.load(std::memory_order_acquire);
+    if (s.watched)
+    {
+        // The holster an empty hand would take from: every occupied one but
+        // the held item's own (a stowed item hangs in its holster).
+        std::uint32_t mask = occupiedMask;
+        if (heldSlot >= 0)
+            mask &= ~(1u << heldSlot);
+        s.holsterUnderHand[itemHand] = static_cast<int>(l4d2vr_holster::FindZone(*frame, m_HolsterLayout,
+            m_RightControllerPosAbs, mask, nullptr, HolsterBodyItemsFor(false)));
+        s.holsterUnderHand[freeHand] = static_cast<int>(l4d2vr_holster::FindZone(*frame, m_HolsterLayout,
+            m_LeftControllerPosAbs, mask, nullptr, HolsterBodyItemsFor(true)));
+    }
+    s.inOwnHolster = m_HolsterHandInOwnZone.load(std::memory_order_acquire);
+    s.refusedCount = m_HolsterDrawRefusedCount.load(std::memory_order_acquire);
+    s.stowCount = m_HolsterStowCount.load(std::memory_order_acquire);
+    s.takeCount = m_HolsterUnstowCount.load(std::memory_order_acquire);
+    s.dropSendCount = m_InvariantDropSends.load(std::memory_order_acquire);
+    m_OwnershipInvariants.Update(s, [](const char* line) { Game::logMsg("%s", line); });
+}
+
 // Self-test steps (see docs/physical-overhaul.md):
 //   ambie2e     left-hand draw, left trigger fire and aim, no hand-off, left grenade
 //               throw, left pills, right-hand draw back; pouch side; no bashes.

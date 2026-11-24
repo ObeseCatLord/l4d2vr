@@ -1696,6 +1696,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
                             ? pistolDropHand : l4d2vr_dual::Hand::Right;
                         cmd->impulse = l4d2vr_grip::kReleaseImpulse;
 						carryButtons |= (encodedWeaponId & 0x3Fu) << kManualCarryThrowWeaponShift;
+						m_VR->m_InvariantDropSends.fetch_add(1u, std::memory_order_acq_rel); // audit s15: [VR][Invariant] drop-sent
 						Game::logMsg("[VR][GripDrop] client release cmd=%d weaponId=%d", cmd->command_number, activeWeaponId);
 					}
 					if (!gripDropSend && !s_manualInventoryThrowArmed && triggerPressedAfterUse)
@@ -1715,6 +1716,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 					{
 						const uint32_t encodedWeaponId = static_cast<uint32_t>(activeWeaponId + 1);
 						carryButtons |= (encodedWeaponId & 0x3Fu) << kManualCarryThrowWeaponShift;
+						m_VR->m_InvariantDropSends.fetch_add(1u, std::memory_order_acq_rel); // audit s15: [VR][Invariant] drop-sent
 						Game::logMsg(
 							"[VR][ManualInventoryThrow] client release cmd=%d weaponId=%d weapon=%s netclass=%s",
 							cmd->command_number,

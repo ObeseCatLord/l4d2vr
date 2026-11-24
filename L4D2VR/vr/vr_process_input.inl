@@ -2224,6 +2224,9 @@ void VR::ProcessInput()
                 Game::logMsg("[VR][Holster] holstered slot=%d -> slot=%d", activeSlot + 1, grab.holsterTo + 1);
             }
             UpdateHolsterRenderSnapshot(ready ? localPlayer : nullptr, activeSlot);
+            // Audit s15: log-only ownership invariants ([VR][Invariant]).
+            UpdateOwnershipInvariants(localPlayer, ready, frameValid ? &frame : nullptr, activeSlot, occupiedMask,
+                offHandGripValid && offHandGripData.bState);
             {
                 // Holster render producer: why the snapshot is (not) filled.
                 const bool controlReady = m_FirstPersonControlReady.load(std::memory_order_acquire);

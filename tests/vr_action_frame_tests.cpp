@@ -141,6 +141,7 @@ struct VR
     int m_VrHandsTwoHandedGripWeaponId = 0;
     uintptr_t m_VrHandsTwoHandedGripWeaponTag = 0;
     std::atomic<bool> m_LeftHandPistolActive{false}, m_DualPistolsActive{false};
+    std::atomic<uint32_t> m_InvariantDropSends{0u};   // audit s15: drop requests sent ([VR][Invariant] drop-sent)
     std::atomic<unsigned> m_PistolOwnershipMask{2u}, m_ServerPhysicalInteractionVersion{1u};
     l4d2vr_magazine::SessionTracker m_MagazineInteractionSession;
     std::atomic<unsigned> m_MagazineInteractionSessionGeneration{0u};
@@ -354,6 +355,10 @@ static void ThrowFailureTests(bool carried)
     Require(!f.Emitted(),"neutral recovery is only a baseline");
     f.Step(carried,false,!carried); f.Step(carried,true,!carried); f.Step(carried,false,!carried);
     Require(f.Emitted(),"fresh deliberate press and release still emits");
+    // Audit s15 (F2): Use + trigger still sends a drop of the held inventory item
+    // although dropping is off since 2.0.12; the invariant monitor counts it.
+    Require(carried || f.vr.m_InvariantDropSends.load() == 1u,"an inventory drop request is counted for the drop-sent invariant");
+    Require(!carried || f.vr.m_InvariantDropSends.load() == 0u,"a carried prop's throw is not a drop request");
 
     ThrowFixture direct; direct.vr.Frame(); direct.Step(carried,false,!carried); direct.Step(carried,true,!carried);
     direct.vr.Frame(vr::VRInputError_IPCError);

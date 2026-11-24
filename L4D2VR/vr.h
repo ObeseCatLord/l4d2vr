@@ -57,6 +57,7 @@
 #include "vr_dual_reload.h"
 #include "vr_hand_pose_library.h"
 #include "vr_item_hand.h"
+#include "vr_invariants.h"
 #include "vr_hand_mirror.h"
 #include "vr_left_hand_remap.h"
 #include "vr_gun_hand_anchor.h"
@@ -2478,6 +2479,9 @@ public:
 	l4d2vr_item_hand::DrawWatch m_ItemHandDrawWatch; // 2.0.11: undo a free-hand draw that never drew
 	l4d2vr_item_hand::FreeDraw m_FreeHandDraw;      // 2.0.15: the free hand's draw; the hands change when it lands
 	l4d2vr_item_hand::OwnerHands m_ItemOwners;      // 2.0.12: the hand each item returns to after a game-side switch
+	// Audit s15: log-only ownership invariants ([VR][Invariant], vr_invariants.h).
+	l4d2vr_invariant::Monitor m_OwnershipInvariants;
+	std::atomic<uint32_t> m_InvariantDropSends{ 0u }; // drop requests sent to the server (CreateMove)
 	// 2.0.12 (review s12 G4): a holster draw the game refuses.
 	int m_HolsterDrawWatchSlot = -1;
 	uint64_t m_HolsterDrawWatchMs = 0u;
@@ -2514,6 +2518,9 @@ public:
 	bool ItemHandReady(C_BasePlayer* localPlayer, bool isObserverOrIdle) const;
 	void UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserverOrIdle, bool akimbo,
 		bool toggleApplies, bool gripValid, bool& gripDown, bool& gripJustPressed, uint32_t& weaponGripInputState);
+	// Audit s15: samples the ownership state once per frame and logs broken rules.
+	void UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const l4d2vr_holster::BodyFrame* frame,
+		int activeSlot, std::uint32_t occupiedMask, bool freeHandGripDown);
 	// If false: movement (walk axis) follows HMD yaw ("head-oriented locomotion").
 	// If true:  movement follows the right-hand controller yaw ("hand-oriented locomotion").
 	bool m_MoveDirectionFromController = false;

@@ -190,6 +190,7 @@ void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const 
     const int freeHand = 1 - itemHand;
     s.itemHandLeft = itemLeft;
     s.stowedItem = m_ChestSlungWeapon.load(std::memory_order_acquire);
+    s.toggleMode = m_GripToggleEnabled;
     s.toggleHeld = m_GripToggleEnabled && m_GripToggle.Held();
     s.gripDown[itemHand] = m_WeaponGripPhysicalDown;
     s.gripDown[freeHand] = freeHandGripDown;

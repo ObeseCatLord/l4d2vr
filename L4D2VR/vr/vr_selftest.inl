@@ -424,6 +424,20 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
         return true;
     };
     auto button = [&](vr::VRActionHandle_t action, bool down) { l4d2vr_selftest::SetButton(action, down); };
+    // 2.0.15 (audit s15 F7): since 2.0.12 only an empty hand takes from the
+    // body. A step that draws with the hand holding the item puts that item
+    // away first (setup only: the put-away itself is checked by emptyhands,
+    // stow and togglegrip).
+    auto stowActive = [&]()
+    {
+        C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
+        const int activeSlot = SelfTestActiveSlot(player);
+        if (active && activeSlot >= 0 && StowedSlot() != activeSlot)
+        {
+            StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+            m_GripToggle.Adopt(false, false);   // as a real put-away: the toggle no longer holds
+        }
+    };
     char detail[320];
 
     // Overlay, laser, keyboard and menu steps (OpenXR port M4).
@@ -1095,7 +1109,8 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
                 cmd("hurtme 40"); // pills are only taken below full health
         }
         if (m_SelfTestStage >= 1 && m_SelfTestStage <= 2) SelfTestReachHolster(4);
-        if (at(1, 1.0f)) {}
+        // 2.0.15: only an empty hand draws: the held item goes away first.
+        if (at(1, 1.0f)) stowActive();
         if (at(2, 2.0f)) { button(m_ActionWeaponGrip, true); }
         if (at(3, 2.4f))
         {
@@ -1164,13 +1179,16 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
 
     if (step == "togglegrip")
     {
-        // Toggle grips: squeeze once to take, again to let go.
+        // Toggle grips: one squeeze takes and keeps the item. 2.0.15 (2.0.12
+        // rules): the second squeeze away from a holster keeps it (nothing is
+        // dropped); a squeeze inside its own holster puts it away, also the
+        // first squeeze after a take-back.
         static bool s_savedToggle = true;
         auto squeeze = [&](bool down) { button(m_ActionWeaponGrip, down); };
         if (at(0, 0.0f)) { s_savedToggle = m_GripToggleEnabled; m_GripToggleEnabled = true; cmd("give rifle"); button(m_ActionWeaponGrip, false); }
         if (at(1, 1.0f)) cmd("use weapon_pistol");
         if (m_SelfTestStage >= 2 && m_SelfTestStage <= 4) SelfTestReachHolster(0);
-        if (at(2, 1.6f)) {}
+        if (at(2, 1.6f)) stowActive();   // only an empty hand draws
         if (at(3, 2.4f)) squeeze(true);
         if (at(4, 2.6f)) squeeze(false);
         if (at(5, 3.0f)) SelfTestHoldRight(SelfTestVec(0.80f, 0.35f, -0.10f), QAngle(0.0f, 0.0f, 0.0f));
@@ -1185,12 +1203,15 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
         if (at(9, 6.5f))
         {
             void* const primary = player->Weapon_GetSlot(0);
-            std::snprintf(detail, sizeof(detail), "primary slot %s after the second squeeze",
-                primary ? "still occupied" : "empty");
-            SelfTestReport("toggle grip second squeeze drops the item", primary == nullptr && !m_GripToggle.Held(), detail);
-            cmd("give rifle");
+            const int slot = SelfTestActiveSlot(player);
+            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d, stowed slot %d after the second squeeze",
+                primary ? "still occupied" : "EMPTY (dropped)", slot + 1, StowedSlot() + 1);
+            SelfTestReport("toggle grip second squeeze away from a holster keeps the item (nothing drops)",
+                primary != nullptr && slot == 0 && StowedSlot() != 0, detail);
         }
-        if (at(10, 7.5f)) cmd("use weapon_pistol");
+        // Put it on the sling (setup), take it back with a squeeze there, move
+        // away and come back: ONE squeeze in the holster puts it away (s15 #2).
+        if (at(10, 7.5f)) stowActive();
         if (m_SelfTestStage >= 11 && m_SelfTestStage <= 13) SelfTestReachHolster(0);
         if (at(11, 8.0f)) {}
         if (at(12, 8.8f)) squeeze(true);
@@ -1205,7 +1226,7 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
             void* const primary = player->Weapon_GetSlot(0);
             const int slot = SelfTestActiveSlot(player);
             std::snprintf(detail, sizeof(detail), "primary %s, active slot %d", primary ? "kept" : "dropped", slot + 1);
-            SelfTestReport("toggle grip squeeze inside the holster puts it away", primary != nullptr &&
+            SelfTestReport("toggle grip: after a take-back one squeeze inside the holster puts it away", primary != nullptr &&
                 (m_HolsterEmptyHands ? (slot == 0 && StowedSlot() == 0) : slot != 0), detail);
             m_GripToggleEnabled = s_savedToggle;
             return true;
@@ -1215,62 +1236,70 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
 
     if (step == "dropreturn")
     {
-        // Toggle grips: draw the pump shotgun from the back, hold it close to
-        // the body and squeeze to let it go. It lands at the feet, where L4D2
-        // may pick it straight back up. If it comes back it is in the hand
-        // again and the grip must own it: the next squeeze lets it go.
+        // 2.0.15 (audit s15 F7): dropping was removed in 2.0.12, so the old
+        // "drop it and pick it back up" flow can only fail. What it checks now:
+        // toggle grips, the pump shotgun drawn from the sling, the owner's
+        // squeeze close to the body (away from any holster) and again at arm's
+        // length: the shotgun stays in the hand, nothing is sent to the server
+        // as a drop, and the next squeeze in its holster puts it away.
         static bool s_savedToggle = true;
-        static uint32_t s_reclaims = 0u;
-        static float s_backAt = -1.0f;
+        static uint32_t s_dropSends = 0u;
         auto squeeze = [&](bool down) { button(m_ActionWeaponGrip, down); };
         if (at(0, 0.0f))
         {
-            s_savedToggle = m_GripToggleEnabled; m_GripToggleEnabled = true; s_backAt = -1.0f;
+            s_savedToggle = m_GripToggleEnabled; m_GripToggleEnabled = true;
             cmd("give pumpshotgun"); button(m_ActionWeaponGrip, false);
         }
         if (at(1, 1.0f)) cmd("use weapon_pistol");
         if (m_SelfTestStage >= 2 && m_SelfTestStage <= 4) SelfTestReachHolster(0);
-        if (at(2, 1.6f)) {}
+        if (at(2, 1.6f)) stowActive();   // only an empty hand draws
         if (at(3, 2.4f)) squeeze(true);
         if (at(4, 2.6f)) squeeze(false);
-        if (at(5, 3.0f)) SelfTestHoldRight(SelfTestVec(0.80f, 0.35f, -0.10f), QAngle(0.0f, 0.0f, 0.0f));
+        if (at(5, 3.0f)) SelfTestHoldRight(SelfTestVec(0.30f, 0.25f, -0.15f), QAngle(0.0f, 0.0f, 0.0f));
         if (at(6, 4.5f))
         {
             const int slot = SelfTestActiveSlot(player);
             std::snprintf(detail, sizeof(detail), "active slot %d, toggle %s", slot + 1, m_GripToggle.Held() ? "held" : "released");
-            SelfTestReport("drop return: the grip holds the drawn shotgun", slot == 0 && m_GripToggle.Held(), detail);
-            s_reclaims = m_GripDropReclaims.load(std::memory_order_acquire);
+            SelfTestReport("no drop: the grip holds the drawn shotgun", slot == 0 && m_GripToggle.Held(), detail);
+            s_dropSends = m_InvariantDropSends.load(std::memory_order_acquire);
         }
+        // Close to the body, away from every holster.
         if (at(7, 4.8f)) squeeze(true);
         if (at(8, 5.0f)) squeeze(false);
-        if (at(9, 5.4f))
+        if (at(9, 6.0f))
         {
             void* const primary = player->Weapon_GetSlot(0);
-            std::snprintf(detail, sizeof(detail), "primary slot %s after the squeeze", primary ? "still occupied" : "empty");
-            SelfTestReport("drop return: the squeeze drops the shotgun", primary == nullptr, detail);
+            const int slot = SelfTestActiveSlot(player);
+            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d, stowed slot %d",
+                primary ? "occupied" : "EMPTY (dropped)", slot + 1, StowedSlot() + 1);
+            SelfTestReport("no drop: the owner's squeeze close to the body keeps the shotgun",
+                primary != nullptr && slot == 0 && StowedSlot() != 0, detail);
+            SelfTestHoldRight(SelfTestVec(0.80f, 0.35f, -0.10f), QAngle(0.0f, 0.0f, 0.0f));
         }
-        if (m_SelfTestStage == 10 && s_backAt < 0.0f && player->Weapon_GetSlot(0) != nullptr)
-            s_backAt = t;
-        if (at(10, 9.5f))
-        {
-            const bool back = player->Weapon_GetSlot(0) != nullptr;
-            const uint32_t reclaims = m_GripDropReclaims.load(std::memory_order_acquire) - s_reclaims;
-            std::snprintf(detail, sizeof(detail), "%s; the grip took it back %u time(s), active slot %d",
-                back ? "the host put the shotgun back in the hand" : "the shotgun stayed on the floor",
-                reclaims, SelfTestActiveSlot(player) + 1);
-            if (back)
-                Game::logMsg("[VR][SelfTest] drop return: back %.1f s after the drop", s_backAt - 5.0f);
-            SelfTestReport("drop return: a returned shotgun is owned by the grip", !back || (reclaims >= 1u && SelfTestActiveSlot(player) == 0), detail);
-            if (back) SelfTestRequestShot("dropreturn_back", 1);
-        }
-        if (at(11, 10.0f)) squeeze(true);
-        if (at(12, 10.2f)) squeeze(false);
-        if (at(13, 10.6f))
+        // At arm's length.
+        if (at(10, 7.0f)) squeeze(true);
+        if (at(11, 7.2f)) squeeze(false);
+        if (at(12, 8.2f))
         {
             void* const primary = player->Weapon_GetSlot(0);
-            std::snprintf(detail, sizeof(detail), "primary slot %s after squeezing again", primary ? "still occupied" : "empty");
-            if (s_backAt >= 0.0f)
-                SelfTestReport("drop return: squeezing again lets the returned shotgun go", primary == nullptr, detail);
+            const int slot = SelfTestActiveSlot(player);
+            const uint32_t sends = m_InvariantDropSends.load(std::memory_order_acquire) - s_dropSends;
+            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d, drop requests sent %u",
+                primary ? "occupied" : "EMPTY (dropped)", slot + 1, sends);
+            SelfTestReport("no drop: the squeeze at arm's length keeps the shotgun and sends no drop",
+                primary != nullptr && slot == 0 && sends == 0u, detail);
+        }
+        if (m_SelfTestStage >= 13 && m_SelfTestStage <= 15) SelfTestReachHolster(0);
+        if (at(13, 8.6f)) {}
+        if (at(14, 9.4f)) squeeze(true);
+        if (at(15, 9.6f)) squeeze(false);
+        if (at(16, 10.6f))
+        {
+            const int slot = SelfTestActiveSlot(player);
+            std::snprintf(detail, sizeof(detail), "active slot %d, stowed slot %d, empty hands %d", slot + 1, StowedSlot() + 1,
+                m_HolsterEmptyHands ? 1 : 0);
+            SelfTestReport("no drop: a squeeze in its holster puts the shotgun away",
+                player->Weapon_GetSlot(0) != nullptr && (m_HolsterEmptyHands ? (slot == 0 && StowedSlot() == 0) : slot != 0), detail);
             m_GripToggleEnabled = s_savedToggle;
             return true;
         }
@@ -1279,15 +1308,16 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
 
     if (step == "holsterdrop")
     {
-        // Hold-to-grip mode.
+        // Hold-to-grip mode. 2.0.15 (audit s15 F7): nothing drops since 2.0.12.
         static bool s_savedToggle = true;
-        // 1) Draw the rifle from the chest sling with the grip, swing, let go: dropped.
+        // 1) Draw the rifle from the chest sling with the grip, swing, let go at
+        // arm's length: the rifle stays in the hand (dropping is off).
         // Register the grip as released first: a real grip action is always active,
         // and a press that arrives together with activation is (rightly) ignored.
         if (at(0, 0.0f)) { s_savedToggle = m_GripToggleEnabled; m_GripToggleEnabled = false; cmd("give rifle"); button(m_ActionWeaponGrip, false); }
         if (at(1, 1.0f)) cmd("use weapon_pistol");
         if (m_SelfTestStage >= 2 && m_SelfTestStage <= 3) SelfTestReachHolster(0);
-        if (at(2, 1.6f)) {}
+        if (at(2, 1.6f)) stowActive();   // only an empty hand draws
         if (at(3, 2.4f)) button(m_ActionWeaponGrip, true);
         if (at(4, 2.9f)) SelfTestHoldRight(SelfTestVec(0.30f, 0.25f, -0.15f), QAngle(0.0f, 0.0f, 0.0f));
         if (at(5, 3.6f))
@@ -1300,15 +1330,16 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
         if (at(7, 5.5f))
         {
             void* const primary = player->Weapon_GetSlot(0);
-            std::snprintf(detail, sizeof(detail), "primary slot %s after letting go away from the holster",
-                primary ? "still occupied" : "empty");
-            SelfTestReport("holster drop on grip release", primary == nullptr, detail);
-            cmd("give rifle");
+            const int slot = SelfTestActiveSlot(player);
+            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d after letting go away from the holster",
+                primary ? "occupied" : "EMPTY (dropped)", slot + 1);
+            SelfTestReport("hold grips: letting go away from a holster keeps the item (nothing drops)",
+                primary != nullptr && slot == 0 && StowedSlot() != 0, detail);
         }
-        // 2) Draw it again and let go inside its own holster: kept, put away
-        // (HolsterEmptyHands: stowed on the sling, both hands empty; otherwise
-        // the next weapon is drawn).
-        if (at(8, 6.5f)) cmd("use weapon_pistol");
+        // 2) Squeeze again, carry it to its own holster and let go there: put
+        // away (HolsterEmptyHands: stowed on the sling, both hands empty;
+        // otherwise the next weapon is drawn).
+        if (at(8, 6.5f)) {}
         if (m_SelfTestStage >= 9 && m_SelfTestStage <= 10) SelfTestReachHolster(0);
         if (at(9, 7.0f)) {}
         if (at(10, 7.8f)) button(m_ActionWeaponGrip, true);
@@ -2276,6 +2307,20 @@ bool VR::RunSelfTestRealisticStep(const std::string& step, float t, C_BasePlayer
             {
                 const bool dominant = reach.dominant;
                 const Vec3 angles = reach.angles;
+                // 2.0.15 (audit s15 F7): only an empty hand takes from the body.
+                // When the reaching hand is the one holding the item, the item
+                // is put away first (setup). A free hand draws while the other
+                // hand holds its item (the s15 free-hand draw).
+                add(at, [this, dominant, lh](C_BasePlayer* player, float) {
+                    const bool reachLeft = dominant ? lh : !lh;
+                    C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
+                    const int activeSlot = SelfTestActiveSlot(player);
+                    if (reachLeft == ItemHandIsPhysicalLeft() && active && activeSlot >= 0 && StowedSlot() != activeSlot)
+                    {
+                        StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the reaching hand is empty");
+                        m_GripToggle.Adopt(false, false);
+                    }
+                    return false; });
                 // Hover pulses of both hands: with ambidextrous items the hand
                 // roles (and their counters) trade places after an off-hand draw.
                 add(at, [this](C_BasePlayer*, float) {
@@ -2292,7 +2337,7 @@ bool VR::RunSelfTestRealisticStep(const std::string& step, float t, C_BasePlayer
                 at += 0.2f;
                 // The dominant grip is the weapon grip (the left controller in reachlh).
                 squeeze(at, !dominant, 0.15f);
-                at += 0.6f;
+                at += 0.9f;   // a free-hand draw lands after the game switched (one round trip)
                 const int slot = reach.slot;
                 const std::string name = reach.name;
                 add(at, [this, dominant, slot, name, P](C_BasePlayer* player, float) {
@@ -2368,84 +2413,87 @@ bool VR::RunSelfTestRealisticStep(const std::string& step, float t, C_BasePlayer
                 std::snprintf(detail, sizeof(detail), "rifle %s, active slot %d", (player->Weapon_GetSlot(0) != nullptr) ? "kept" : "DROPPED", SelfTestActiveSlot(player) + 1);
                 SelfTestReport("empty squeeze (hold grips) never drops the weapon in hand", (player->Weapon_GetSlot(0) != nullptr) && SelfTestActiveSlot(player) == 0, detail);
                 m_GripToggleEnabled = true;
-                cmd("use weapon_pistol");
+                // 2.0.15: the secondary slot may hold a melee weapon (an earlier
+                // step); select whatever is there, not a pistol that may be gone.
+                C_WeaponCSBase* const secondary = static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1));
+                const char* const secondaryClass = secondary
+                    ? l4d2vr_holster::WeaponClassForId(static_cast<int>(secondary->GetWeaponID())) : nullptr;
+                char use[64];
+                std::snprintf(use, sizeof(use), "use %s", secondaryClass ? secondaryClass : "weapon_pistol");
+                cmd(use);
                 return false; });
             for (int i = 0; i < 2; ++i)
                 squeeze(11.0f + i * 1.0f, false, 0.15f);
             add(13.5f, [this, cmd, level, restore](C_BasePlayer* player, float t) {
                 char detail[256];
-                std::snprintf(detail, sizeof(detail), "pistol %s, active slot %d", (player->Weapon_GetSlot(1) != nullptr) ? "kept" : "DROPPED", SelfTestActiveSlot(player) + 1);
-                SelfTestReport("empty squeeze never drops the pistol", (player->Weapon_GetSlot(1) != nullptr) && SelfTestActiveSlot(player) == 1, detail);
+                std::snprintf(detail, sizeof(detail), "secondary %s, active slot %d", (player->Weapon_GetSlot(1) != nullptr) ? "kept" : "DROPPED", SelfTestActiveSlot(player) + 1);
+                SelfTestReport("empty squeeze never drops the secondary (pistol or melee)", (player->Weapon_GetSlot(1) != nullptr) && SelfTestActiveSlot(player) == 1, detail);
                 restore();
                 return true; });
         }
         else if (step == "pickup")
         {
-            // Grip contact pickups: a first aid kit taken from the body and
-            // dropped by letting go (the grip took it), then picked up from the
-            // floor by reaching and squeezing. The gun in hand is never dropped.
+            // 2.0.15 (audit s15 F7, s15 #4): hand contact pickup from the world.
+            // Dropping was removed in 2.0.12, so the kit no longer comes from the
+            // body: the player's kit is removed (ent_fire, sv_cheats), a kit
+            // spawner is placed in front of the chest (script, listen host), the
+            // rifle is put away (only an empty hand takes) and the empty right
+            // hand reaches the kit and squeezes. GripReleaseDropEnabled stays off:
+            // the pickup must work without it (HandContactPickupEnabled).
             m_GripToggleEnabled = true;
-            m_GripReleaseDropEnabled = true;
-            cmd("give rifle"); cmd("give first_aid_kit");
-            add(1.0f, [this, cmd, level, restore](C_BasePlayer* player, float t) { cmd("use weapon_rifle"); return false; });
-            add(1.4f, [this, cmd, level, restore](C_BasePlayer* player, float t) { SelfTestReachRight(body::V(0.20f, -0.22f, -0.18f), level(-20.0f, -40.0f), 1.0f); return false; });
-            add(2.0f, [this, cmd, level, restore](C_BasePlayer* player, float t) { SelfTestReachRight(body::OverLeftShoulder(), level(-60.0f, -30.0f), 0.8f); return false; });
-            squeeze(2.8f, false, 0.15f);
-            add(3.4f, [this, cmd, level, restore](C_BasePlayer* player, float t) {
-                char detail[256];
-                std::snprintf(detail, sizeof(detail), "active slot %d (medkit is slot 4)", SelfTestActiveSlot(player) + 1);
-                SelfTestReport("pickup: right hand draws the kit over the left shoulder", SelfTestActiveSlot(player) == 3, detail);
-                // From over the shoulder down in front of the chest, then out to
-                // where the kit is let go (still for half a second before that).
-                SelfTestReachRight(body::CentreChest(), level(30.0f, 40.0f), 1.2f);
-                return false; });
-            add(4.0f, [this, cmd, level, restore](C_BasePlayer* player, float t) {
-                SelfTestReachRight(body::V(0.45f, 0.10f, -0.55f), level(30.0f, 0.0f), 0.8f);
-                return false; });
-            add(4.9f, [this](C_BasePlayer* player, float) {
-                m_SelfTestKitEntity = player->Weapon_GetSlot(3);
-                return false; });
-            squeeze(5.0f, false, 0.15f);
-            add(6.2f, [this, cmd, level, restore](C_BasePlayer* player, float t) {
-                char detail[256];
-                std::snprintf(detail, sizeof(detail), "kit slot %s after letting go of the kit the grip took",
-                    (player->Weapon_GetSlot(3) != nullptr) ? "still occupied" : "empty");
-                SelfTestReport("pickup: an item the grip took drops when let go", !(player->Weapon_GetSlot(3) != nullptr), detail);
-                // Find the dropped kit (the entity the grip let go of) and crouch toward it.
-                float best = 1.0e9f;
-                Vector kit{};
-                const int highest = (std::min)(2048, m_Game->m_ClientEntityList->GetHighestEntityIndex());
-                for (int i = 1; i <= highest && m_SelfTestKitEntity; ++i)
+            m_GripReleaseDropEnabled = false;
+            cmd("give rifle");
+            cmd("ent_fire weapon_first_aid_kit kill");
+            add(1.0f, [this, cmd](C_BasePlayer*, float) { cmd("use weapon_rifle"); return false; });
+            add(2.0f, [this, cmd](C_BasePlayer* player, float) {
+                // The empty item hand: the rifle goes onto the sling (setup).
+                C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
+                const int activeSlot = SelfTestActiveSlot(player);
+                if (active && activeSlot >= 0 && StowedSlot() != activeSlot)
                 {
-                    C_BaseEntity* const entity = m_Game->GetClientEntity(i);
-                    if (!entity || reinterpret_cast<void*>(entity) != m_SelfTestKitEntity || !VR_TryGetEntityAbsOrigin(entity, kit))
-                        continue;
-                    best = (kit - m_RightControllerPosAbs).Length();
-                    Game::logMsg("[VR][SelfTest] pickup: dropped kit is entity %d, %.2f m from the hand", i,
-                        best / (std::max)(1.0f, m_VRScale));
+                    StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a pickup");
+                    m_GripToggle.Adopt(false, false);
                 }
-                if (best > 3.0f * m_VRScale)
+                // A kit spawner 0.5 m ahead of the head and 0.45 m below it.
+                const float scale = (std::max)(1.0f, m_VRScale);
+                Vector forward = m_HmdForward;
+                forward.z = 0.0f;
+                if (forward.Length() < 0.01f)
+                    forward = Vector(1.0f, 0.0f, 0.0f);
+                forward = forward * (1.0f / forward.Length());
+                m_SelfTestSlapEnd = m_HmdPosAbs + forward * (0.50f * scale) - Vector(0.0f, 0.0f, 0.45f * scale);
+                char text[256];
+                std::snprintf(text, sizeof(text),
+                    "script SpawnEntityFromTable(\"weapon_first_aid_kit_spawn\", { origin = Vector(%.1f, %.1f, %.1f), angles = Vector(0, 90, 0), count = 1, spawnflags = 0, solid = 6 })",
+                    m_SelfTestSlapEnd.x, m_SelfTestSlapEnd.y, m_SelfTestSlapEnd.z);
+                cmd(text);
+                Game::logMsg("[VR][SelfTest] pickup: kit spawner at (%.1f %.1f %.1f)", m_SelfTestSlapEnd.x, m_SelfTestSlapEnd.y,
+                    m_SelfTestSlapEnd.z);
+                return false; });
+            add(2.8f, [this, restore](C_BasePlayer* player, float t) {
+                char detail[256];
+                const bool kitBefore = player->Weapon_GetSlot(3) != nullptr;
+                std::snprintf(detail, sizeof(detail), "kit slot %s, stowed slot %d, HandContactPickupEnabled %d, GripReleaseDropEnabled %d",
+                    kitBefore ? "OCCUPIED" : "empty", StowedSlot() + 1, m_HandContactPickupEnabled ? 1 : 0, m_GripReleaseDropEnabled ? 1 : 0);
+                const bool ready = !kitBefore && StowedSlot() >= 0 && HandContactPickupActive();
+                SelfTestReport("pickup: setup (no kit carried, the item hand empty, contact pickup on)", ready, detail);
+                if (!ready)
                 {
-                    Game::logMsg("[VR][SelfTest] pickup: scanned %d entities, hand at (%.0f %.0f %.0f)",
-                        highest, m_RightControllerPosAbs.x, m_RightControllerPosAbs.y, m_RightControllerPosAbs.z);
-                    SelfTestReport("pickup: grip contact picks up the kit", false, "dropped kit not found near the hand");
                     restore();
-                    return true;
+                    return true;   // a pickup check now would pass or fail for nothing
                 }
-                m_SelfTestHeadDrop = 0.55f;
+                // From where the hand is to the kit (the world reach below).
                 m_SelfTestSlapStart = m_RightControllerPosAbs;
-                m_SelfTestSlapEnd = kit + Vector(0.0f, 0.0f, 0.04f * m_VRScale);
-                s_WorldReachStart = t + 0.6f;
-                m_SelfTestValueA = static_cast<int>(best / (std::max)(1.0f, m_VRScale) * 100.0f);
+                s_WorldReachStart = t + 0.1f;
                 return false; });
-            squeeze(8.0f, false, 0.15f);
-            add(10.1f, [this, cmd, level, restore](C_BasePlayer* player, float t) {
+            squeeze(4.4f, false, 0.15f);
+            add(5.8f, [this, restore](C_BasePlayer* player, float) {
                 char detail[256];
-                std::snprintf(detail, sizeof(detail), "kit %s (was %.2f m from the hand), rifle %s, active slot %d",
-                    (player->Weapon_GetSlot(3) != nullptr) ? "in slot 4" : "not picked up", m_SelfTestValueA / 100.0f, (player->Weapon_GetSlot(0) != nullptr) ? "kept" : "DROPPED",
-                    SelfTestActiveSlot(player) + 1);
-                SelfTestReport("pickup: grip contact picks up the kit", (player->Weapon_GetSlot(3) != nullptr), detail);
-                SelfTestReport("pickup: the gun in hand is not dropped by the pickup squeeze", (player->Weapon_GetSlot(0) != nullptr), detail);
+                std::snprintf(detail, sizeof(detail), "kit %s, rifle %s, active slot %d, stowed slot %d",
+                    (player->Weapon_GetSlot(3) != nullptr) ? "in slot 4" : "NOT picked up",
+                    (player->Weapon_GetSlot(0) != nullptr) ? "kept" : "GONE", SelfTestActiveSlot(player) + 1, StowedSlot() + 1);
+                SelfTestReport("pickup: the empty hand's squeeze on a world kit picks it up", player->Weapon_GetSlot(3) != nullptr, detail);
+                SelfTestReport("pickup: the rifle is not dropped by the pickup squeeze", player->Weapon_GetSlot(0) != nullptr, detail);
                 restore();
                 return true; });
         }

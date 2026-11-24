@@ -317,6 +317,11 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
             s_SavedToggle = m_GripToggleEnabled;
             m_GripToggleEnabled = true;
             cmd("give rifle"); cmd("give pipe_bomb"); cmd("give pain_pills");
+            // 2.0.15: an earlier step (ambimelee) may have put a melee weapon in
+            // the secondary slot; this flow needs the single pistol there.
+            C_WeaponCSBase* const secondary = player ? static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1)) : nullptr;
+            if (!secondary || secondary->GetWeaponID() != C_WeaponCSBase::PISTOL)
+                cmd("give pistol");
             button(m_ActionWeaponGrip, false); button(m_ActionOffHandGrip, false);
             button(m_ActionPrimaryAttack, false); button(m_ActionSecondaryAttack, false);
             SelfTestHoldRight(body::RightReady(), QAngle(0.0f, 0.0f, 0.0f));
@@ -468,6 +473,18 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
                 pills ? "still held" : "used");
             SelfTestReport("ambidextrous: pills to the mouth with the left hand", m_SelfTestValueC == 1 && !pills, detail);
             holdLeft(body::LeftReady(), QAngle(0.0f, 0.0f, 0.0f));
+            // 2.0.15: the game switched back to the rifle, which went to the
+            // right hand that last held it; only an empty hand draws (2.0.12),
+            // so the rifle is put away first (setup).
+            {
+                C_BaseCombatWeapon* const active = player->GetActiveWeapon();
+                const int activeSlot = SelfTestActiveSlot(player);
+                if (!ItemHandIsPhysicalLeft() && active && activeSlot >= 0 && activeSlot != 1 && StowedSlot() != activeSlot)
+                {
+                    StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+                    m_GripToggle.Adopt(false, false);
+                }
+            }
             SelfTestReachRight(body::RightHip(), SelfTestVec(60.0f, 0.0f, 0.0f), 0.8f);
         }
         if (at(31, 29.2f)) { button(m_ActionWeaponGrip, true); }

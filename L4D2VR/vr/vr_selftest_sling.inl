@@ -4,12 +4,16 @@
 //             weapon, the trigger does not fire), take it by the handle with the
 //             LEFT hand (left trigger fires), squeeze at the sling (slung again),
 //             take it with the right hand, then squeeze with the arm stretched
-//             out (dropped).
+//             out (2.0.15: kept in the hand, nothing drops since 2.0.12).
 //   handswitch (toggle grips) no hand switch from a held gun: the other hand on
 //             its handle (nothing) and foregrip (support only), the sling as the
 //             only way to the other hand, left-arm model and triggers, the
-//             owner's squeeze away from the sling drops, the pistol at the hip. Screenshots
+//             owner's squeeze away from the sling keeps it (2.0.15), one squeeze
+//             at the sling after a take-back puts it away, the pistol drawn from
+//             the hip by the empty hand. Screenshots
 //             sling_held, sling_hung, sling_taken_left, sling_hung_again.
+// Both start with the pistol selected; since 2.0.12 only an empty hand takes
+// from the body, so the pistol is put away first (setup, putAwayActive).
 bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
 {
     using l4d2vr_selftest::Vec3;
@@ -51,6 +55,17 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
             m_SelfTestRightWorldValid = true;
         }
         return true;
+    };
+    // Setup: put the selected item away (only an empty hand draws, 2.0.12).
+    auto putAwayActive = [&]()
+    {
+        C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
+        const int activeSlot = SelfTestActiveSlot(player);
+        if (active && activeSlot >= 0 && StowedSlot() != activeSlot)
+        {
+            StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+            m_GripToggle.Adopt(false, false);
+        }
     };
     char detail[256];
     const bool slung = ChestSlingActive();
@@ -123,7 +138,7 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
             RequestItemHand(false, l4d2vr_item_hand::Reason::SelfTest); // start in the right hand
         }
         if (at(1, 1.0f)) cmd("use weapon_pistol");
-        if (at(2, 2.0f)) SelfTestReachRight(body::SlungRifleGrip(), SelfTestVec(30.0f, 0.0f, 0.0f), 1.0f);
+        if (at(2, 2.0f)) { putAwayActive(); SelfTestReachRight(body::SlungRifleGrip(), SelfTestVec(30.0f, 0.0f, 0.0f), 1.0f); }
         if (at(3, 3.4f)) button(m_ActionWeaponGrip, true);
         if (at(4, 3.6f)) button(m_ActionWeaponGrip, false);
         if (at(5, 4.4f))
@@ -261,31 +276,34 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
             // Arm stretched out, away from the body.
             SelfTestReachRight(SelfTestVec(0.80f, 0.35f, -0.10f), SelfTestVec(0.0f, 0.0f, 0.0f), 1.0f);
         }
-        // The owner's squeeze at arm's length drops it.
+        // The owner's squeeze at arm's length keeps it (2.0.15: nothing drops).
         if (at(39, 27.8f)) button(m_ActionWeaponGrip, true);
         if (at(40, 28.0f)) button(m_ActionWeaponGrip, false);
         if (at(41, 29.6f))
         {
-            std::snprintf(detail, sizeof(detail), "rifle %s, slung %d, active slot %d", primary ? "still held" : "dropped",
+            std::snprintf(detail, sizeof(detail), "rifle %s, slung %d, active slot %d", primary ? "kept" : "GONE (dropped)",
                 slung ? 1 : 0, slot + 1);
-            SelfTestReport("handswitch: the owner's squeeze at arm's length drops the rifle", primary == nullptr && !slung, detail);
-            SelfTestRequestShot("hs_dropped", 1);
+            SelfTestReport("handswitch: the owner's squeeze at arm's length keeps the rifle (nothing drops)",
+                primary != nullptr && !slung && slot == 0, detail);
+            SelfTestRequestShot("hs_kept", 1);
+            holdHandAtHandle(false);
+        }
+        // Taken back at stage 33: ONE squeeze at the sling puts it away (s15 #2).
+        if (at(42, 30.6f)) button(m_ActionWeaponGrip, true);
+        if (at(43, 30.8f)) button(m_ActionWeaponGrip, false);
+        if (at(44, 31.6f))
+        {
+            std::snprintf(detail, sizeof(detail), "slung %d, stowed slot %d, active slot %d", slung ? 1 : 0, StowedSlot() + 1, slot + 1);
+            SelfTestReport("handswitch: after a take-back one squeeze at the sling puts it away", slung && StowedSlot() == 0 && slot == 0, detail);
             SelfTestReachRight(body::RightBelt(), SelfTestVec(60.0f, 0.0f, 0.0f), 1.0f);
         }
-        // The pistol (now in hand) goes into the hip holster with a squeeze there.
-        if (at(42, 31.2f)) button(m_ActionWeaponGrip, true);
-        if (at(43, 31.4f)) button(m_ActionWeaponGrip, false);
-        if (at(44, 32.2f))
-        {
-            std::snprintf(detail, sizeof(detail), "stowed slot %d, active slot %d", StowedSlot() + 1, slot + 1);
-            SelfTestReport("handswitch: squeezing the pistol at the hip holsters it", slung && StowedSlot() == 1 && slot == 1, detail);
-        }
+        // The empty hand draws the pistol from the hip.
         if (at(45, 33.0f)) button(m_ActionWeaponGrip, true);
         if (at(46, 33.2f)) button(m_ActionWeaponGrip, false);
         if (at(47, 34.0f))
         {
             std::snprintf(detail, sizeof(detail), "stowed %d, active slot %d, item hand %s", slung ? 1 : 0, slot + 1, hand);
-            SelfTestReport("handswitch: the right hand draws the pistol again", !slung && slot == 1 && !ItemHandIsPhysicalLeft(), detail);
+            SelfTestReport("handswitch: the empty right hand draws the pistol from the hip", !slung && slot == 1 && !ItemHandIsPhysicalLeft(), detail);
             SelfTestReachRight(body::RightReady(), SelfTestVec(0.0f, 0.0f, 0.0f), 0.8f);
             m_GripToggleEnabled = s_SavedToggle;
             return true;
@@ -313,7 +331,7 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
     }
     if (at(1, 1.0f)) cmd("use weapon_pistol");
     // Draw the rifle from the chest sling by its grip.
-    if (at(2, 2.0f)) SelfTestReachRight(body::SlungRifleGrip(), SelfTestVec(30.0f, 0.0f, 0.0f), 1.0f);
+    if (at(2, 2.0f)) { putAwayActive(); SelfTestReachRight(body::SlungRifleGrip(), SelfTestVec(30.0f, 0.0f, 0.0f), 1.0f); }
     if (at(3, 3.4f)) button(m_ActionWeaponGrip, true);
     if (at(4, 3.6f)) button(m_ActionWeaponGrip, false);
     if (at(5, 4.4f))
@@ -388,8 +406,8 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
     {
         void* const primary = player ? player->Weapon_GetSlot(0) : nullptr;
         std::snprintf(detail, sizeof(detail), "slung=%d primary slot %s, active slot %d", slung ? 1 : 0,
-            primary ? "still held" : "empty", slot + 1);
-        SelfTestReport("sling: squeezing at arm's length drops it", !slung && primary == nullptr, detail);
+            primary ? "kept" : "EMPTY (dropped)", slot + 1);
+        SelfTestReport("sling: squeezing at arm's length keeps it (nothing drops)", !slung && primary != nullptr && slot == 0, detail);
         SelfTestHoldRight(body::RightReady(), QAngle(0.0f, 0.0f, 0.0f));
         m_SelfTestLeftWorldValid = false;
         m_GripToggleEnabled = s_SlingSavedToggle;
@@ -444,6 +462,11 @@ bool VR::RunEmptyHandsSelfTestStep(float t, C_BasePlayer* player)
     {
         s_SavedToggle = m_GripToggleEnabled;
         cmd("give rifle"); cmd("give pain_pills"); cmd("hurtme 30");
+        // 2.0.15: an earlier step may have put a melee weapon in the secondary
+        // slot (ambimelee); this flow needs the single pistol there.
+        C_WeaponCSBase* const secondary = player ? static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1)) : nullptr;
+        if (!secondary || secondary->GetWeaponID() != C_WeaponCSBase::PISTOL)
+            cmd("give pistol");
         button(m_ActionWeaponGrip, false); button(m_ActionOffHandGrip, false);
         button(m_ActionPrimaryAttack, false); button(m_ActionSecondaryAttack, false);
         SelfTestHoldRight(body::RightReady(), QAngle(0.0f, 0.0f, 0.0f));

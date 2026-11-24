@@ -831,7 +831,8 @@ void VR::ProcessInput()
     }
     pistolOffhandGripState = offHandGripValid && offHandGripData.bActive
         ? (1u | (offHandGripDown ? 2u : 0u)) : 0u;
-    const bool leftPistolPickup = m_DualPistolsIndependentHandsEnabled && HandContactPickupActive() &&
+    // The off hand's akimbo pistol pickup keeps the 2.0.14 gate (s15b #1).
+    const bool leftPistolPickup = m_DualPistolsIndependentHandsEnabled && m_GripReleaseDropEnabled &&
         nativePistol && !nativeDualPistols && !leftHeldPistol && offHandGripDown &&
         !m_SuppressPlayerInput && !m_MouseModeEnabled && !useButtonDown;
     m_PistolUseLeft.store(leftPistolPickup, std::memory_order_release);

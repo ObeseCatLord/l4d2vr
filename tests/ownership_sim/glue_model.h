@@ -132,7 +132,7 @@ namespace sim
         bool m_WeaponGripPhysicalDown = false;
         std::uint32_t m_WeaponGripInputState = 0u, m_PistolOffhandGripState = 0u;
         std::uint32_t m_GripDrawSerial = 0u, m_BodyGripSelectionSerial = 0u, m_GripTogglePickupSerial = 0u,
-            m_GripToggleAdoptSerial = 0u, m_ChestSlingTakeSerial = 0u;
+            m_GripToggleAdoptSerial = 0u, m_ChestSlingTakeSerial = 0u, m_DrawLandedSerial = 0u;
         bool m_HolsterHandInOwnZone = false, m_HolsterHandOverOtherZone = false, m_HolsterHandOverWrongZone = false;
         hol::GrabFsm m_HolsterGrab;
         hol::Zone m_HolsterHoverZone[2] = { hol::Zone::None, hol::Zone::None };
@@ -395,6 +395,7 @@ namespace sim
                     RequestItemHand(entry.physicalLeft, ih::Reason::FreeHandDraw);
                     m_ItemOwners.Note(entry.slot, entry.physicalLeft, entry.target);
                     m_HolsterGrab.Reset();
+                    ++m_DrawLandedSerial;   // s15b #3
                     Log("[VR][Holster] draw of slot%d landed: it goes to the %s hand", entry.slot + 1,
                         entry.physicalLeft ? "left" : "right");
                 }
@@ -1232,15 +1233,17 @@ namespace sim
             const std::uint32_t gripNowMs = static_cast<std::uint32_t>(nowMs);
             const bool holsterGripHoldMode = m_HolsterReleaseDropEnabled && m_BodyGripInventoryEnabled &&
                 m_HolsterPavlovLayoutEnabled;
-            const bool contactPickupOn = m_GripReleaseDropEnabled || (cfg.fix15 && m_HandContactPickupEnabled);   // s15 #4
-            const bool gripPickupEligible = gameplay && (contactPickupOn || holsterGripHoldMode) && physicalServer &&
+            const bool gripPickupEligible = gameplay && (m_GripReleaseDropEnabled || holsterGripHoldMode) && physicalServer &&
                 !game.Down() && !game.pinned;
+            // 2.0.15 (s15 #4, s15b #1): only the item hand's contact pickup follows HandContactPickupEnabled.
+            const bool contactPickupEligible = gripPickupEligible || (gameplay && physicalServer && !game.Down() && !game.pinned &&
+                cfg.fix15 && m_HandContactPickupEnabled);
             const bool pistolInventorySession = gameplay && inventoryItem && m_DualPistolsIndependentHandsEnabled &&
                 activeWeaponId == kPistol;
             const bool pistolGripMode = pistolInventorySession && gripPickupEligible && manualThrowInputActive;
             s_pistolOwnership.Observe(pistolInventorySession, activeWeaponTag, false, gripNowMs);
             const std::uint32_t leftGrip = m_PistolOffhandGripState;
-            const bool rightPickupAllowed = s_rightGripReservation.AllowPickup(gripPickupEligible, weaponGripActionActive,
+            const bool rightPickupAllowed = s_rightGripReservation.AllowPickup(contactPickupEligible, weaponGripActionActive,
                 weaponGripDown, false, 0u);
             const bool holsterDrawEligible = gameplay && gripPickupEligible;
             if (m_GripDrawSerial != s_gripDrawSerial)
@@ -1269,9 +1272,10 @@ namespace sim
                 l4d2vr_grip::CanReleaseInventoryItem(firearmOrMelee, physicalAttackDown, s_manualCarryThrowPhysicalAttackDown,
                     physicalUseDown, s_manualInventoryThrowArmed);
             const bool gripDropHere = !m_HolsterHandInOwnZone && !m_HolsterHandOverOtherZone;
-            if (m_ChestSlingTakeSerial != s_chestSlingTakeSerial)
+            const std::uint32_t takeSerial = m_ChestSlingTakeSerial + (cfg.fix15 ? m_DrawLandedSerial : 0u);
+            if (takeSerial != s_chestSlingTakeSerial)
             {
-                s_chestSlingTakeSerial = m_ChestSlingTakeSerial;
+                s_chestSlingTakeSerial = takeSerial;
                 s_chestSlingAdoptUntilMs = nowMs + 800u;
             }
             if (s_chestSlingAdoptUntilMs != 0u && nowMs < s_chestSlingAdoptUntilMs && weaponGripActionActive && weaponGripDown)

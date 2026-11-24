@@ -233,8 +233,35 @@ static void TestPutAwayToggleStowDropClassic()
     CHECK(cs.lines.empty());
 }
 
+// 2.0.15 (s15b #5): self-test shortcuts (a setup stow, a scripted hand change)
+// are not player actions: no line; the same changes by play still are.
+static void TestSelfTestShortcutsExempt()
+{
+    Rig r;
+    r.Run(1000u);
+    ++r.s.shortcutCount;                       // the self-test puts the pistol away for a draw
+    r.s.stowedItem = 0x200u; ++r.s.stowCount; r.s.handEmpty[1] = true;
+    r.Run(500u);
+    r.s.stowedItem = 0u; r.s.handEmpty[1] = false;
+    r.Run(500u);
+    ++r.s.shortcutCount;                       // the self-test moves the item to the left hand
+    r.s.itemHandLeft = true; r.s.handEmpty[0] = false; r.s.handEmpty[1] = true;
+    r.Run(1000u);
+    CHECK(r.lines.empty());
+    // The same moves without a shortcut are reported.
+    r.Run(2000u);
+    r.s.itemHandLeft = false; r.s.handEmpty[0] = true; r.s.handEmpty[1] = false;
+    r.Step();
+    CHECK(r.Logged("held-item-changed-hands"));
+    r.Run(1000u);
+    r.s.stowedItem = 0x200u; ++r.s.stowCount; r.s.handEmpty[1] = true;
+    r.Step();
+    CHECK(r.Logged("stow-without-squeeze"));
+}
+
 int main()
 {
+    TestSelfTestShortcutsExempt();
     TestQuietWhenRulesHold();
     TestHeldItemChangedHands();
     TestDrawAnswers();

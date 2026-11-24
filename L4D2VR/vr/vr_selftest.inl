@@ -1263,43 +1263,46 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
             SelfTestReport("no drop: the grip holds the drawn shotgun", slot == 0 && m_GripToggle.Held(), detail);
             s_dropSends = m_InvariantDropSends.load(std::memory_order_acquire);
         }
-        // Close to the body, away from every holster.
-        if (at(7, 4.8f)) squeeze(true);
-        if (at(8, 5.0f)) squeeze(false);
-        if (at(9, 6.0f))
-        {
-            void* const primary = player->Weapon_GetSlot(0);
-            const int slot = SelfTestActiveSlot(player);
-            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d, stowed slot %d",
-                primary ? "occupied" : "EMPTY (dropped)", slot + 1, StowedSlot() + 1);
-            SelfTestReport("no drop: the owner's squeeze close to the body keeps the shotgun",
-                primary != nullptr && slot == 0 && StowedSlot() != 0, detail);
-            SelfTestHoldRight(SelfTestVec(0.80f, 0.35f, -0.10f), QAngle(0.0f, 0.0f, 0.0f));
-        }
-        // At arm's length.
-        if (at(10, 7.0f)) squeeze(true);
-        if (at(11, 7.2f)) squeeze(false);
-        if (at(12, 8.2f))
+        // 2.0.15 (s15b #4): at arm's length first: kept in the hand, no drop.
+        if (at(7, 4.6f)) SelfTestHoldRight(SelfTestVec(0.80f, 0.35f, -0.10f), QAngle(0.0f, 0.0f, 0.0f));
+        if (at(8, 5.4f)) squeeze(true);
+        if (at(9, 5.6f)) squeeze(false);
+        if (at(10, 6.6f))
         {
             void* const primary = player->Weapon_GetSlot(0);
             const int slot = SelfTestActiveSlot(player);
             const uint32_t sends = m_InvariantDropSends.load(std::memory_order_acquire) - s_dropSends;
-            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d, drop requests sent %u",
-                primary ? "occupied" : "EMPTY (dropped)", slot + 1, sends);
+            std::snprintf(detail, sizeof(detail), "primary slot %s, active slot %d, stowed slot %d, drop requests sent %u",
+                primary ? "occupied" : "EMPTY (dropped)", slot + 1, StowedSlot() + 1, sends);
             SelfTestReport("no drop: the squeeze at arm's length keeps the shotgun and sends no drop",
-                primary != nullptr && slot == 0 && sends == 0u, detail);
+                primary != nullptr && slot == 0 && StowedSlot() != 0 && sends == 0u, detail);
+            // Then close to the body: within 0.6 m of the sling the long gun is slung.
+            SelfTestHoldRight(SelfTestVec(0.30f, 0.25f, -0.15f), QAngle(0.0f, 0.0f, 0.0f));
         }
-        if (m_SelfTestStage >= 13 && m_SelfTestStage <= 15) SelfTestReachHolster(0);
-        if (at(13, 8.6f)) {}
-        if (at(14, 9.4f)) squeeze(true);
-        if (at(15, 9.6f)) squeeze(false);
-        if (at(16, 10.6f))
+        if (at(11, 7.4f)) squeeze(true);
+        if (at(12, 7.6f)) squeeze(false);
+        if (at(13, 8.6f))
         {
             const int slot = SelfTestActiveSlot(player);
-            std::snprintf(detail, sizeof(detail), "active slot %d, stowed slot %d, empty hands %d", slot + 1, StowedSlot() + 1,
-                m_HolsterEmptyHands ? 1 : 0);
-            SelfTestReport("no drop: a squeeze in its holster puts the shotgun away",
-                player->Weapon_GetSlot(0) != nullptr && (m_HolsterEmptyHands ? (slot == 0 && StowedSlot() == 0) : slot != 0), detail);
+            const uint32_t sends = m_InvariantDropSends.load(std::memory_order_acquire) - s_dropSends;
+            std::snprintf(detail, sizeof(detail), "active slot %d, stowed slot %d, drop requests sent %u (the sling catches within %.2f m)",
+                slot + 1, StowedSlot() + 1, sends, m_ChestSlingDropDistanceMeters);
+            SelfTestReport("no drop: the owner's squeeze close to the body puts the shotgun on the sling",
+                player->Weapon_GetSlot(0) != nullptr && slot == 0 && (!m_HolsterEmptyHands || StowedSlot() == 0) && sends == 0u,
+                detail);
+        }
+        // A squeeze at the sling takes it back into the empty hand.
+        if (m_SelfTestStage >= 14 && m_SelfTestStage <= 16) SelfTestReachHolster(0);
+        if (at(14, 9.0f)) {}
+        if (at(15, 9.8f)) squeeze(true);
+        if (at(16, 10.0f)) squeeze(false);
+        if (at(17, 11.0f))
+        {
+            const int slot = SelfTestActiveSlot(player);
+            std::snprintf(detail, sizeof(detail), "active slot %d, stowed slot %d, toggle %s", slot + 1, StowedSlot() + 1,
+                m_GripToggle.Held() ? "held" : "released");
+            SelfTestReport("no drop: a squeeze at the sling takes the shotgun back",
+                player->Weapon_GetSlot(0) != nullptr && slot == 0 && StowedSlot() != 0, detail);
             m_GripToggleEnabled = s_savedToggle;
             return true;
         }

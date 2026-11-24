@@ -1317,6 +1317,28 @@ void __fastcall Hooks::dPistolPlayerRunCommand(void* owner, void*, CUserCmd* com
         ManualPistolReadAmmo(owner, reinterpret_cast<void*>(context.reloadWeapon.pointer), before, ammoIndex) &&
         ammoIndex == context.index;
     const HandThrowExecution handThrow = HandThrowBeginCommand(owner, command);
+    // 2.0.15 (s15b #2): the hand's contact pickup is resolved from the hand
+    // while its own command runs (FindUseEntity / PlayerUse read this).
+    const bool previousAimOverride = m_ServerCommandControllerAimOverride;
+    void* const previousAimPlayer = m_ServerCommandControllerAimPlayer;
+    const Vector previousAimOrigin = m_ServerCommandControllerAimOrigin;
+    const QAngle previousAimAngles = m_ServerCommandControllerAimAngles;
+    const int previousAimReason = m_ServerCommandControllerAimReason;
+    bool pickupAimApplied = false;
+    if (context.index > 0 && context.use && context.command > 0 && m_Game->IsValidPlayerIndex(context.index))
+    {
+        Player& picker = m_Game->m_PlayersVRInfo[static_cast<size_t>(context.index)];
+        if (picker.isUsingVR && picker.gripPickupAimCommand == context.command)
+        {
+            m_ServerCommandControllerAimOverride = true;
+            m_ServerCommandControllerAimPlayer = owner;
+            m_ServerCommandControllerAimOrigin = picker.gripPickupAimPos;
+            m_ServerCommandControllerAimAngles = picker.gripPickupAimAngles;
+            m_ServerCommandControllerAimReason = 8;
+            picker.gripPickupAimCommand = 0;
+            pickupAimApplied = true;
+        }
+    }
     const int previousRecoilCommand = g_RecoilServerCommand;
     const void* previousRecoilOwner = g_RecoilServerOwner;
     g_RecoilServerCommand = command ? command->command_number : 0;
@@ -1325,6 +1347,14 @@ void __fastcall Hooks::dPistolPlayerRunCommand(void* owner, void*, CUserCmd* com
         [&]() { hkPistolPlayerRunCommand.fOriginal(owner, command, moveHelper); });
     g_RecoilServerCommand = previousRecoilCommand;
     g_RecoilServerOwner = previousRecoilOwner;
+    if (pickupAimApplied)
+    {
+        m_ServerCommandControllerAimOverride = previousAimOverride;
+        m_ServerCommandControllerAimPlayer = previousAimPlayer;
+        m_ServerCommandControllerAimOrigin = previousAimOrigin;
+        m_ServerCommandControllerAimAngles = previousAimAngles;
+        m_ServerCommandControllerAimReason = previousAimReason;
+    }
     HandThrowEndCommand(handThrow);
     if (trackAmmo)
     {
@@ -3250,6 +3280,14 @@ int Hooks::dReadUsercmd(void* buf, CUserCmd* move, CUserCmd* from)
         {
             commandControllerAim = true;
             commandControllerAimReason = 8;
+            if (hasValidPlayer && m_Game->m_PlayersVRInfo[i].decodedPoseValid)
+            {
+                Player& picker = m_Game->m_PlayersVRInfo[static_cast<size_t>(i)];
+                picker.gripPickupAimCommand = move->command_number;
+                picker.gripPickupAimPos = picker.controllerPos;
+                picker.gripPickupAimAngles = picker.controllerAngle;
+                NormalizeAndClampViewAngles(picker.gripPickupAimAngles);
+            }
         }
 		if (IsCurrentServerPlayerUsingMountedWeapon())
 		{

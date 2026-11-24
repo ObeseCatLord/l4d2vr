@@ -89,6 +89,10 @@ namespace l4d2vr_invariant
         std::uint32_t stowCount = 0u;          // items put away
         std::uint32_t takeCount = 0u;          // stowed items taken back
         std::uint32_t dropSendCount = 0u;      // drop requests sent to the server
+        // 2.0.15 (s15b #5): self-test shortcuts (a setup stow, a scripted hand
+        // change). They are not player actions: the hand-change and the
+        // stow-without-squeeze rules do not judge them.
+        std::uint32_t shortcutCount = 0u;
     };
 
     class Monitor
@@ -124,11 +128,12 @@ namespace l4d2vr_invariant
 
             m_FramesSinceActiveChange = (m_HavePrev && s.activeItem != m_PrevActive) ? 0 : Bump(m_FramesSinceActiveChange);
             m_FramesSinceTake = (m_HavePrev && s.takeCount != m_PrevTakes) ? 0 : Bump(m_FramesSinceTake);
+            m_FramesSinceShortcut = (m_HavePrev && s.shortcutCount != m_PrevShortcuts) ? 0 : Bump(m_FramesSinceShortcut);
 
             // 1. A held item never changes hands.
             if (m_HavePrev && s.activeItem != 0u && s.activeItem == m_PrevActive && !stowed && !m_PrevStowed &&
                 s.itemHandLeft != m_PrevItemHandLeft && m_FramesSinceActiveChange > kHandChangeFrames &&
-                m_FramesSinceTake > kHandChangeFrames)
+                m_FramesSinceTake > kHandChangeFrames && m_FramesSinceShortcut > kHandChangeFrames)
             {
                 std::snprintf(text, sizeof(text), "the active item (slot%d) moved from the %s to the %s hand while it stayed in a hand",
                     s.activeSlot + 1, HandName(m_PrevItemHandLeft ? 0 : 1), HandName(itemHand));
@@ -244,7 +249,7 @@ namespace l4d2vr_invariant
             for (int hand = 0; hand < 2; ++hand)
                 if (s.gripDown[hand] != m_PrevGrip[hand])
                     m_LastGripEdgeMs[hand] = s.nowMs;
-            if (m_HavePrev && s.stowCount != m_PrevStows && !s.classic)
+            if (m_HavePrev && s.stowCount != m_PrevStows && !s.classic && m_FramesSinceShortcut > kHandChangeFrames)
             {
                 const std::uint64_t edge = m_LastGripEdgeMs[itemHand];
                 if (edge == 0u || s.nowMs - edge > kStowSqueezeMs)
@@ -300,6 +305,7 @@ namespace l4d2vr_invariant
             m_PrevStowed = stowed;
             m_PrevItemHandLeft = s.itemHandLeft;
             m_PrevTakes = s.takeCount;
+            m_PrevShortcuts = s.shortcutCount;
             m_PrevStows = s.stowCount;
             m_PrevGrip[0] = s.gripDown[0];
             m_PrevGrip[1] = s.gripDown[1];
@@ -400,6 +406,7 @@ namespace l4d2vr_invariant
         std::uint32_t m_PrevTakes = 0u, m_PrevStows = 0u, m_PrevDropSends = 0u, m_PrevRefused = 0u;
         std::uint64_t m_LastGripEdgeMs[2] = { 0u, 0u };
         std::uint64_t m_ToggleEmptySince = 0u;
-        int m_FramesSinceActiveChange = 1000, m_FramesSinceTake = 1000;
+        int m_FramesSinceActiveChange = 1000, m_FramesSinceTake = 1000, m_FramesSinceShortcut = 1000;
+        std::uint32_t m_PrevShortcuts = 0u;
     };
 }

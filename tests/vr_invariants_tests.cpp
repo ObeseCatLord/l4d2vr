@@ -191,6 +191,15 @@ static void TestPutAwayToggleStowDropClassic()
     r.Step();
     CHECK(r.Logged("drop-sent"));
 
+    // A put-away with no squeeze behind it (a replacement pickup stowed the new item).
+    Rig p;
+    p.Run(2000u);
+    p.s.activeItem = 0x300u; p.s.slotItem[1] = 0x300u;    // the magnum replaced the pistol
+    p.Step();
+    p.s.stowedItem = 0x300u; ++p.s.stowCount; p.s.handEmpty[1] = true;
+    p.Step();
+    CHECK(p.Logged("stow-without-squeeze"));
+
     // Hold grips: holding the squeeze inside the own holster is not a put-away;
     // letting go there is.
     Rig h;

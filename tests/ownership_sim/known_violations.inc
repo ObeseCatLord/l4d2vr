@@ -12,11 +12,12 @@
 // F10 I1b: one frame in the previous hand
 // F11 R-draw-not-answered: a second squeeze within the round trip puts the item back
 // F15 I3: no refusal for a free-hand draw of an empty gun (2.0.14)
+// F17 R-stow-without-squeeze: a replacement pickup stows the new item (stale GrabFsm hold)
+"I1-held-item-changed-hands @2.0.14",
 "I11-item-hand-is-not-the-hand-that-took-it @2.0.14",
 "I12-stale-state/toggle-holds-nothing @2.0.14",
 "I1b-new-item-flashes-in-the-previous-hand @2.0.14",
 "I1b-new-item-flashes-in-the-previous-hand @fix-a5e78cd",
-"I1-held-item-changed-hands @2.0.14",
 "I2-draw-did-not-happen/dominant @2.0.14",
 "I2-draw-did-not-happen/off @2.0.14",
 "I2-draw-lands-in-wrong-hand/dominant @2.0.14",
@@ -72,5 +73,7 @@
 "R-put-away-eaten @fix-a5e78cd",
 "R-refused-but-drawn @2.0.14",
 "R-refused-but-drawn @fix-a5e78cd",
+"R-stow-without-squeeze @2.0.14",
+"R-stow-without-squeeze @fix-a5e78cd",
 "R-toggle-holds-nothing @2.0.14",
 ""

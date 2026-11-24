@@ -30,6 +30,7 @@ namespace l4d2vr_invariant
         DrawInWrongHand,          // ... the item was drawn but is shown in the other hand
         RefusedButDrawn,          // "refused by the game" was reported and the game then switched after all
         PutAwayEaten,             // the owner squeezed at the held item's own holster: not put away
+        StowWithoutSqueeze,       // an item was put away although its hand's grip did not move
         ToggleHoldsNothing,       // the toggle grip is "held" while the hands are empty
         StowedItemNotActive,      // an item is marked stowed although another one is active
         DropSent,                 // a drop request left the client although dropping is off
@@ -46,6 +47,7 @@ namespace l4d2vr_invariant
         case Id::DrawInWrongHand: return "draw-in-wrong-hand";
         case Id::RefusedButDrawn: return "refused-but-drawn";
         case Id::PutAwayEaten: return "put-away-eaten";
+        case Id::StowWithoutSqueeze: return "stow-without-squeeze";
         case Id::ToggleHoldsNothing: return "toggle-holds-nothing";
         case Id::StowedItemNotActive: return "stowed-item-not-active";
         case Id::DropSent: return "drop-sent";
@@ -58,6 +60,7 @@ namespace l4d2vr_invariant
     constexpr std::uint64_t kDrawAnswerMs = 1500u;     // a draw is answered within this (latency included)
     constexpr std::uint64_t kRefusedWindowMs = 3000u;  // a "refused" draw that still arrives within this was latency
     constexpr std::uint64_t kPutAwayMs = 400u;         // an own-holster squeeze stows within this
+    constexpr std::uint64_t kStowSqueezeMs = 500u;     // a put-away follows a grip edge of that hand within this
     constexpr std::uint64_t kToggleEmptyMs = 1500u;    // the toggle may be "held" with empty hands this long (a draw in flight)
     constexpr int kHandChangeFrames = 3;               // the item hand follows a switch or a take within this many frames
 
@@ -108,6 +111,7 @@ namespace l4d2vr_invariant
                 m_PutAway = PutAway{};
                 m_ToggleEmptySince = 0u;
                 m_HavePrev = false;
+                m_LastGripEdgeMs[0] = m_LastGripEdgeMs[1] = 0u;
                 m_PrevGrip[0] = s.gripDown[0];
                 m_PrevGrip[1] = s.gripDown[1];
                 m_PrevHandEmpty[0] = m_PrevHandEmpty[1] = false;
@@ -231,6 +235,22 @@ namespace l4d2vr_invariant
                 }
             }
 
+            // 5b. Only the owner's own squeeze (or letting go) puts an item away. A
+            // pickup that replaces the held item, or a game-side switch, must not.
+            for (int hand = 0; hand < 2; ++hand)
+                if (s.gripDown[hand] != m_PrevGrip[hand])
+                    m_LastGripEdgeMs[hand] = s.nowMs;
+            if (m_HavePrev && s.stowCount != m_PrevStows && !s.classic)
+            {
+                const std::uint64_t edge = m_LastGripEdgeMs[itemHand];
+                if (edge == 0u || s.nowMs - edge > kStowSqueezeMs)
+                {
+                    std::snprintf(text, sizeof(text), "the slot%d item was put away (hands empty) although the %s grip did not move in the last %llu ms",
+                        s.activeSlot + 1, HandName(itemHand), static_cast<unsigned long long>(kStowSqueezeMs));
+                    lines += Emit(Id::StowWithoutSqueeze, s.nowMs, text, sink);
+                }
+            }
+
             // 6. The toggle grip holds an item, never empty hands.
             if (s.toggleHeld && (s.activeItem == 0u || stowed) && !s.gripDown[0] && !s.gripDown[1])
             {
@@ -276,6 +296,7 @@ namespace l4d2vr_invariant
             m_PrevStowed = stowed;
             m_PrevItemHandLeft = s.itemHandLeft;
             m_PrevTakes = s.takeCount;
+            m_PrevStows = s.stowCount;
             m_PrevGrip[0] = s.gripDown[0];
             m_PrevGrip[1] = s.gripDown[1];
             m_PrevHandEmpty[0] = s.handEmpty[0];
@@ -372,7 +393,8 @@ namespace l4d2vr_invariant
         bool m_PrevStowed = false, m_PrevItemHandLeft = false;
         bool m_PrevGrip[2] = { false, false };
         bool m_PrevHandEmpty[2] = { false, false };
-        std::uint32_t m_PrevTakes = 0u, m_PrevDropSends = 0u, m_PrevRefused = 0u;
+        std::uint32_t m_PrevTakes = 0u, m_PrevStows = 0u, m_PrevDropSends = 0u, m_PrevRefused = 0u;
+        std::uint64_t m_LastGripEdgeMs[2] = { 0u, 0u };
         std::uint64_t m_ToggleEmptySince = 0u;
         int m_FramesSinceActiveChange = 1000, m_FramesSinceTake = 1000;
     };

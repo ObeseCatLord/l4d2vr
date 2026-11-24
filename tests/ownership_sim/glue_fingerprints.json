@@ -5,8 +5,10 @@
   "create move: grip pickup / release, drop policy, Use + trigger throw": "f1f61b366c61e87ece175a0f84e2c58e804119aa485117c10a0d4d1a5b93225a",
   "holster body items": "a2b3038be47dd606a063fa42609dc8288ce7e28508d8e0f363ab590fd0488733",
   "item hand: request, commit, ready, grip transitions": "649110633e69117672b50833004e1c3c82a89c9a11f186b4f1295b596e9c369c",
+  "its call before the tracking update (2.0.15)": "51220f1d08e53e716ae3ccb6b74fdbb38689d69ccb943e484bc272e5f245fb04",
   "process input: the free hand at a holster": "7cfa49b35c7fab3a5bf70bd21f23ee8fb236716760b57b01a9998b6377725545",
   "process input: the item hand at the holsters": "384a908da04990bd7b5a4c341fef2c421f2d2a544f580b03169ad1ecbfc1dde7",
   "process input: toggle grip": "12ff7a2c95aa1b0f87d021958a958421f7871f11609ffd642d93075a0b0f8a66",
+  "the hand follows the game (2.0.15)": "7400e2377cf1227904eface9f2a3eb706a54ed2f1eb23dab36071cc20cc9c380",
   "the invariant sampling": "acbdec3ab2dc10144ca396063b7ff2fce73d31ee69456c97f7423e1103d9f509"
 }

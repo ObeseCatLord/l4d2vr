@@ -50,6 +50,11 @@ BLOCKS = [
     ("classic overrides of the ownership flags", "L4D2VR/vr/vr_gameplay_mode.inl",
      '{ "GripToggle", &VR::m_GripToggleEnabled, false },', '{ "ChestSlingEnabled", &VR::m_ChestSlingEnabled, false },',
      "Mod::Configure"),
+    ("the hand follows the game (2.0.15)", "L4D2VR/vr/vr_item_hand.inl",
+     "void VR::UpdateItemHandFollowsGame()", "// Audit s15: always-on, log-only ownership invariants",
+     "Mod::UpdateItemHandFollowsGame"),
+    ("its call before the tracking update (2.0.15)", "L4D2VR/vr/vr_lifecycle_update.inl",
+     "UpdateItemHandFollowsGame();", "UpdateTracking();", "Mod::Step"),
     ("the invariant sampling", "L4D2VR/vr/vr_item_hand.inl",
      "void VR::UpdateOwnershipInvariants(", "m_OwnershipInvariants.Update(", "Mod::UpdateOwnershipInvariants"),
 ]

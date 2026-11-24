@@ -148,6 +148,10 @@ namespace l4d2vr_invariant
                 // The item in the other hand is not this hand's to take.
                 if (s.slotItem[slot] == s.activeItem && !stowed)
                     continue;
+                // 2.0.15: this squeeze took the stowed item back (nearest grab
+                // wins; the sample is taken after the take): answered.
+                if (m_FramesSinceTake == 0)
+                    continue;
                 m_Draw.pending = true;
                 m_Draw.hand = hand;
                 m_Draw.slot = slot;

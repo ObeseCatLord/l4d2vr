@@ -193,7 +193,11 @@ void VR::UpdateItemHandFollowsGame()
         m_ItemOwners.Reset();
         return;
     }
-    const l4d2vr_item_hand::OwnerHands::Decision decision = m_ItemOwners.Update(activeTag, slot, ItemHandIsPhysicalLeft(),
+    // The hand the item is in once a pending change (a landed draw, a take)
+    // is applied: that hand owns an item it drew.
+    const bool currentLeft = m_ItemHandSwitch.Pending()
+        ? l4d2vr_item_hand::ItemHandIsPhysicalLeft(m_LeftHanded, m_ItemHandSwitch.PendingTarget()) : ItemHandIsPhysicalLeft();
+    const l4d2vr_item_hand::OwnerHands::Decision decision = m_ItemOwners.Update(activeTag, slot, currentLeft,
         m_LeftHanded, m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active() || m_FreeHandDraw.Active(),
         m_RenderPlayerIncap.load(std::memory_order_relaxed), m_ItemHandCachedAkimbo, nowMs);
     if (decision.autoSwitch)
@@ -257,6 +261,16 @@ void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const 
             m_RightControllerPosAbs, mask, nullptr, HolsterBodyItemsFor(false)));
         s.holsterUnderHand[freeHand] = static_cast<int>(l4d2vr_holster::FindZone(*frame, m_HolsterLayout,
             m_LeftControllerPosAbs, mask, nullptr, HolsterBodyItemsFor(true)));
+        // 2.0.15: nearest grab wins: a hand nearer the stowed item than any
+        // other holster takes that item back (UpdateChestSling), not the other.
+        if (stowed)
+        {
+            const std::uint32_t others = mask & ~(1u << activeSlot);
+            if (HandAtStowedItem(*frame, m_RightControllerPosAbs, others, HolsterBodyItemsFor(false)))
+                s.holsterUnderHand[itemHand] = activeSlot;
+            if (HandAtStowedItem(*frame, m_LeftControllerPosAbs, others, HolsterBodyItemsFor(true)))
+                s.holsterUnderHand[freeHand] = activeSlot;
+        }
     }
     s.inOwnHolster = m_HolsterHandInOwnZone.load(std::memory_order_acquire);
     s.refusedCount = m_HolsterDrawRefusedCount.load(std::memory_order_acquire);

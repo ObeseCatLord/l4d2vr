@@ -17,7 +17,8 @@
 //      known ones no longer happen (fixed: remove them from the manifest).
 //
 // Usage: vr_ownership_composed_tests [--full] [--only TEXT] [--pairs N] [--singles N] [--report] [--trace ID] [--script ...]
-//   default   the ctest configuration: 3 setups x 2 variants, pairs of events to 1 burst, single events to depth 3
+//   default   the ctest configuration: 3 setups (the 2.0.15 tree), pairs of events to 1 burst, single events to depth 3
+//   --legacy  also run 2.0.14 as shipped (ids @2.0.14)
 //   --full    every configuration, pairs to 2 bursts (4 events), single events to depth 5 (minutes)
 //   --report  print every violation with its minimal sequence (markdown)
 //   --trace   replay the minimal sequence of one violation id with the log
@@ -1036,13 +1037,16 @@ int main(int argc, char** argv)
         }
     }
 
-    // Every setup runs twice: 2.0.14 as shipped, and 2.0.14 with the candidate
-    // free-hand draw fix of agent/s15-fixes (a5e78cd). Ids end in the variant.
+    // 2.0.15: the tree is judged (ids end in @2.0.15). --legacy also runs 2.0.14
+    // as shipped (its path stays for the calibration replays of the s15 log).
+    bool legacy = false;
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--legacy")) legacy = true;
     std::map<std::string, Found> found;
     size_t states = 0u;
-    for (int variant = 0; variant < 2; ++variant)
+    for (int variant = legacy ? 0 : 1; variant < 2; ++variant)
     {
-        const char* tag = variant == 0 ? " @2.0.14" : " @fix-a5e78cd";
+        const char* tag = variant == 0 ? " @2.0.14" : " @2.0.15";
         for (Setup s : setups)
         {
             if (only && !std::strstr(s.name, only)) continue;

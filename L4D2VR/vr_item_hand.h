@@ -92,16 +92,25 @@ namespace l4d2vr_item_hand
         void Reset()
         {
             for (int& o : m_Owner) o = -1;
+            for (std::uintptr_t& i : m_Item) i = 0u;
             m_LastItem = 0u;
             m_ModValid = false;
         }
         // owner: -1 unknown, 0 right, 1 left (physical).
         int Owner(int slot) const { return slot >= 0 && slot < kSlots ? m_Owner[slot] : -1; }
-        void Note(int slot, bool physicalLeft)
+        // item: the entity now in that slot (0 = keep the one recorded).
+        void Note(int slot, bool physicalLeft, std::uintptr_t item = 0u)
         {
             if (slot >= 0 && slot < kSlots)
+            {
                 m_Owner[slot] = physicalLeft ? 1 : 0;
+                if (item != 0u)
+                    m_Item[slot] = item;
+            }
         }
+        // 2.0.15 (s15 F14): the switch the mod asked for was refused: a later
+        // game switch is the game's own again.
+        void CancelModSelected() { m_ModValid = false; }
         // The mod is about to switch the active item (holster draw, pickup).
         void ModSelected(std::uint64_t nowMs)
         {
@@ -128,26 +137,29 @@ namespace l4d2vr_item_hand
             {
                 // The hand that drew it (or the pair of pistols) owns it.
                 m_ModValid = false;
-                Note(slot, currentLeft);
+                Note(slot, currentLeft, item);
                 return d;
             }
             if (!hadItem)
             {
                 // Spawned or respawned with it: nothing moved it out of a hand.
-                Note(slot, currentLeft);
+                Note(slot, currentLeft, item);
                 return d;
             }
-            const int owner = m_Owner[slot];
+            // 2.0.15 (s15 F5): the memory is per item. A new entity in the slot
+            // (a pickup that replaced the old one) has no owner yet.
+            const int owner = m_Item[slot] == item ? m_Owner[slot] : -1;
             const bool target = incapacitated ? dominantLeft : (owner >= 0 ? owner == 1 : dominantLeft);
             d.autoSwitch = true;
             d.physicalLeft = target;
             d.change = target != currentLeft;
-            Note(slot, target);
+            Note(slot, target, item);
             return d;
         }
 
     private:
         int m_Owner[kSlots] = { -1, -1, -1, -1, -1 };
+        std::uintptr_t m_Item[kSlots] = {};   // the entity each owner was noted for
         std::uintptr_t m_LastItem = 0u;
         std::uint64_t m_ModMs = 0u;
         bool m_ModValid = false;
@@ -165,47 +177,112 @@ namespace l4d2vr_item_hand
     class FreeDraw
     {
     public:
+        // 2.0.15 (s15 F3): the one "the game did not deploy it" time for every
+        // draw (l4d2vr_control_watchdog::kDrawRefusedMs): a `use` round trip of
+        // a few hundred ms is an answer on its way, not a refusal.
         static constexpr std::uint64_t kTimeoutMs = 1000u;
+        static constexpr int kMax = 4;
         enum class Result : std::uint8_t { None = 0, Landed, Refused };
-        void Start(int slot, bool physicalLeft, std::uintptr_t previousItem, std::uint64_t nowMs)
+        struct Entry
         {
-            m_Active = slot >= 0;
-            m_Slot = slot;
-            m_PhysicalLeft = physicalLeft;
-            m_PreviousItem = previousItem;
-            m_StartMs = nowMs;
-        }
-        void Cancel() { m_Active = false; m_Slot = -1; }
-        bool Active() const { return m_Active; }
-        int Slot() const { return m_Active ? m_Slot : -1; }
-        bool PhysicalLeft() const { return m_PhysicalLeft; }
-        // activeSlot: the slot of the active item (-1 none); activeItem: its tag.
-        // Landed once the drawn slot is active (a new item); Refused after the
-        // timeout, or when another item became active instead.
-        Result Update(int activeSlot, std::uintptr_t activeItem, std::uint64_t nowMs, std::uint64_t timeoutMs = kTimeoutMs)
+            bool active = false;
+            int slot = -1;
+            bool physicalLeft = false;
+            std::uintptr_t target = 0u;   // the entity the squeeze asked for
+            std::uint64_t startMs = 0u;
+        };
+        // 2.0.15 (s15 F6, F11): several draws can be on their way at once (two
+        // holsters squeezed within the round trip, a Use pickup in between);
+        // each lands by its own entity. A second squeeze for an item already on
+        // its way is not a new draw: false.
+        bool Start(int slot, bool physicalLeft, std::uintptr_t target, std::uint64_t nowMs)
         {
-            if (!m_Active)
-                return Result::None;
-            if (activeSlot == m_Slot && activeItem != 0u && activeItem != m_PreviousItem)
+            if (slot < 0 || target == 0u)
+                return false;
+            int freeIndex = -1;
+            for (int i = 0; i < kMax; ++i)
             {
-                Cancel();
-                return Result::Landed;
+                if (m_Entries[i].active && m_Entries[i].target == target)
+                {
+                    m_Entries[i].physicalLeft = physicalLeft;   // the latest squeezing hand takes it
+                    return false;
+                }
+                if (!m_Entries[i].active && freeIndex < 0)
+                    freeIndex = i;
             }
-            const bool otherItem = activeItem != 0u && activeItem != m_PreviousItem;
-            if (otherItem || (nowMs >= m_StartMs && nowMs - m_StartMs >= timeoutMs))
+            if (freeIndex < 0)
             {
-                Cancel();
-                return Result::Refused;
+                // Full: the oldest gives way.
+                freeIndex = 0;
+                for (int i = 1; i < kMax; ++i)
+                    if (m_Entries[i].startMs < m_Entries[freeIndex].startMs)
+                        freeIndex = i;
+            }
+            m_Entries[freeIndex] = Entry{ true, slot, physicalLeft, target, nowMs };
+            m_Last = m_Entries[freeIndex];
+            return true;
+        }
+        void Cancel()
+        {
+            for (Entry& e : m_Entries)
+                e.active = false;
+        }
+        void CancelTarget(std::uintptr_t target)
+        {
+            for (Entry& e : m_Entries)
+                if (e.target == target)
+                    e.active = false;
+        }
+        bool Active() const
+        {
+            for (const Entry& e : m_Entries)
+                if (e.active)
+                    return true;
+            return false;
+        }
+        bool Pending(std::uintptr_t target) const
+        {
+            for (const Entry& e : m_Entries)
+                if (e.active && e.target == target)
+                    return true;
+            return false;
+        }
+        // The entry the last Start / Update was about.
+        const Entry& Last() const { return m_Last; }
+        int Slot() const { return m_Last.active ? m_Last.slot : -1; }
+        bool PhysicalLeft() const { return m_Last.physicalLeft; }
+        // Once per frame with the active item (0 = none or not in control).
+        // Landed: the requested entity is the active item now. Refused: a draw
+        // got no answer within the timeout. Another item becoming active is
+        // NOT a refusal (a pickup or a game switch while the draw is on its way).
+        Result Update(std::uintptr_t activeItem, std::uint64_t nowMs, std::uint64_t timeoutMs = kTimeoutMs)
+        {
+            for (Entry& e : m_Entries)
+            {
+                if (e.active && activeItem != 0u && e.target == activeItem)
+                {
+                    m_Last = e;
+                    m_Last.active = false;
+                    e.active = false;
+                    return Result::Landed;
+                }
+            }
+            for (Entry& e : m_Entries)
+            {
+                if (e.active && nowMs >= e.startMs && nowMs - e.startMs >= timeoutMs)
+                {
+                    m_Last = e;
+                    m_Last.active = false;
+                    e.active = false;
+                    return Result::Refused;
+                }
             }
             return Result::None;
         }
 
     private:
-        bool m_Active = false;
-        bool m_PhysicalLeft = false;
-        int m_Slot = -1;
-        std::uintptr_t m_PreviousItem = 0u;
-        std::uint64_t m_StartMs = 0u;
+        Entry m_Entries[kMax]{};
+        Entry m_Last{};
     };
 
     // 2.0.15: why a holster squeeze takes nothing (one log line per press).

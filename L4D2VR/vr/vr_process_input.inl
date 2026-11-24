@@ -809,13 +809,16 @@ void VR::ProcessInput()
                     // weapon-hand logic then saw a hand holding the active item
                     // and never drew.)
                     const bool drawLeft = IsGameplayHandLeftPhysical(true);
-                    m_FreeHandDraw.Start(l4d2vr_holster::SlotIndex(zone), drawLeft,
-                        reinterpret_cast<uintptr_t>(active), GetTickCount64());
-                    m_LeftHolsterRequestSlot = l4d2vr_holster::SlotIndex(zone);
+                    const int drawSlot = l4d2vr_holster::SlotIndex(zone);
+                    const uintptr_t drawTarget = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(drawSlot));
+                    // 2.0.15 (s15 F6, F11): each draw lands by its own entity; a
+                    // second squeeze for the item already on its way sends nothing.
+                    if (m_FreeHandDraw.Start(drawSlot, drawLeft, drawTarget, GetTickCount64()))
+                        m_LeftHolsterRequestSlot = drawSlot;
                     s_LeftHolsterLatched = true;
                     offHandGripDown = offHandGripJustPressed = false;
                     Game::logMsg("[VR][Holster] free hand draws slot=%d into the %s hand (the held item stays until the switch lands)",
-                        l4d2vr_holster::SlotIndex(zone) + 1, drawLeft ? "left" : "right");
+                        drawSlot + 1, drawLeft ? "left" : "right");
                 }
                 else if (zone != l4d2vr_holster::Zone::None)
                 {
@@ -2033,102 +2036,13 @@ void VR::ProcessInput()
             static const char* kSlotCommands[] = { "slot1", "slot2", "slot3", "slot4", "slot5" };
             // "use <class>" switches directly; "slotN" goes through the HUD's
             // weapon selection, which ignores input while a UI owns the cursor.
-            // 2.0.12 (review s12 G4): a draw the game refuses (an empty primary, the
-            // grenade launcher at 0/0) used to leave the instant-draw state armed
-            // with no feedback. Watch each draw for 300 ms: no switch -> a short
-            // double buzz, one log line, the pending draw cleared, and a hand that
-            // changed for that draw gets its item back (no hand switching).
-            {
-                const uint64_t watchNowMs = GetTickCount64();
-                if (m_HolsterDrawWatchSlot >= 0)
-                {
-                    if (activeSlot == m_HolsterDrawWatchSlot)
-                        m_HolsterDrawWatchSlot = -1;
-                    else if (watchNowMs - m_HolsterDrawWatchMs > 300u)
-                    {
-                        // 2.0.15: say why. L4D2 does not deploy a firearm with an
-                        // empty clip and no reserve: tell the player in the headset.
-                        int refusedId = 0, refusedClip = -1, refusedReserve = -1;
-                        C_WeaponCSBase* const refused = localPlayer
-                            ? static_cast<C_WeaponCSBase*>(localPlayer->Weapon_GetSlot(m_HolsterDrawWatchSlot)) : nullptr;
-                        if (refused)
-                        {
-                            refusedId = static_cast<int>(refused->GetWeaponID());
-                            int ammoType = -1;
-                            if (!SafeReadInt(reinterpret_cast<const unsigned char*>(refused), kClip1Offset, refusedClip))
-                                refusedClip = -1;
-                            if (SafeReadInt(reinterpret_cast<const unsigned char*>(refused), kPrimaryAmmoTypeOffset, ammoType) &&
-                                ammoType >= 0 && ammoType < 32 &&
-                                !SafeReadInt(reinterpret_cast<const unsigned char*>(localPlayer),
-                                    kAmmoArrayOffset + ammoType * static_cast<int>(sizeof(int)), refusedReserve))
-                                refusedReserve = -1;
-                        }
-                        const bool infiniteAmmo = m_Game && m_Game->GetConVarIntDirect("sv_infinite_ammo", -1) > 0;
-                        const bool outOfAmmo = l4d2vr_reload_rules::DrawRefusedOutOfAmmo(refusedId, refusedClip,
-                            refusedReserve, infiniteAmmo);
-                        Game::logMsg("[VR][Holster] draw of slot%d refused by the game (active slot%d, weaponId=%d clip=%d reserve=%d%s): cleared",
-                            m_HolsterDrawWatchSlot + 1, activeSlot + 1, refusedId, refusedClip, refusedReserve,
-                            outOfAmmo ? ", out of ammo" : "");
-                        if (outOfAmmo)
-                            ShowHudNotice(std::string(l4d2vr_reload_rules::WeaponDisplayName(refusedId)) + " is out of ammo");
-                        TriggerPhysicalHandHapticPulse(m_HolsterDrawWatchPhysicalLeft, 0.015f, 60.0f, 0.25f, 2);
-                        m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
-                        m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);
-                        if (m_HolsterDrawWatchHandChanged && ItemHandIsPhysicalLeft() != m_HolsterDrawWatchPrevLeft &&
-                            !m_ItemHandSwitch.Pending())
-                        {
-                            m_ItemHandAdoptHeld = m_HolsterDrawWatchPrevHeld;
-                            RequestItemHand(m_HolsterDrawWatchPrevLeft, l4d2vr_item_hand::Reason::DrawCancel);
-                        }
-                        m_HolsterDrawRefusedCount.fetch_add(1u, std::memory_order_acq_rel);
-                        m_HolsterDrawWatchSlot = -1;
-                    }
-                }
-            }
-            {
-                // 2.0.15 (s15 bug 1): the free hand's draw landed: the drawn item
-                // goes to that hand now (it adopts the squeeze, held), the item
-                // that was in the other hand stays in its holster. A refused
-                // draw moved nothing, so nothing has to come back.
-                const uintptr_t activeTag = localPlayer ? reinterpret_cast<uintptr_t>(localPlayer->GetActiveWeapon()) : 0u;
-                const int freeSlot = m_FreeHandDraw.Slot();
-                const bool freeLeft = m_FreeHandDraw.PhysicalLeft();
-                switch (m_FreeHandDraw.Update(ready ? activeSlot : -1, ready ? activeTag : 0u, GetTickCount64()))
-                {
-                case l4d2vr_item_hand::FreeDraw::Result::Landed:
-                    m_ItemHandAdoptHeld = true;
-                    RequestItemHand(freeLeft, l4d2vr_item_hand::Reason::FreeHandDraw);
-                    m_ItemOwners.Note(freeSlot, freeLeft);
-                    // The grab state belonged to the old item in the other hand.
-                    m_HolsterGrab.Reset();
-                    Game::logMsg("[VR][Holster] free-hand draw of slot%d landed: it goes to the %s hand",
-                        freeSlot + 1, freeLeft ? "left" : "right");
-                    break;
-                case l4d2vr_item_hand::FreeDraw::Result::Refused:
-                    Game::logMsg("[VR][Holster] free-hand draw of slot%d did not land (active slot%d): nothing moved",
-                        freeSlot + 1, activeSlot + 1);
-                    break;
-                default:
-                    break;
-                }
-            }
-            auto watchDraw = [&](int slot, bool physicalLeft)
-                {
-                    const uint64_t watchNowMs = GetTickCount64();
-                    // A free-hand draw moved the item hand within the last moment.
-                    const bool handChanged = m_ItemHandFreeDrawPending &&
-                        watchNowMs - m_ItemHandFreeDrawMs < 500u;
-                    m_HolsterDrawWatchHandChanged = handChanged;
-                    if (handChanged)
-                    {
-                        m_HolsterDrawWatchPrevLeft = m_ItemHandFreeDrawPrevLeft;
-                        m_HolsterDrawWatchPrevHeld = m_ItemHandFreeDrawPrevHeld;
-                    }
-                    m_ItemHandFreeDrawPending = false;
-                    m_HolsterDrawWatchSlot = slot;
-                    m_HolsterDrawWatchMs = watchNowMs;
-                    m_HolsterDrawWatchPhysicalLeft = physicalLeft;
-                };
+            // 2.0.12 (review s12 G4) / 2.0.15 (s15 F3): a draw the game refuses (an
+            // empty primary, the grenade launcher at 0/0) is reported by ONE timer,
+            // the watchdog's (NoteHolsterDrawRequest, kDrawRefusedMs, latency
+            // tolerant), in Physical and Classic: a double buzz on the hand that
+            // squeezed, one log line, "<gun> is out of ammo" when that is why, and
+            // the instant-draw state cleared. A free-hand draw moves no hand until
+            // it lands (UpdateItemHandFollowsGame), so nothing has to come back.
             auto selectInventorySlot = [&](int slot)
                 {
                     C_WeaponCSBase* const weapon = localPlayer
@@ -2165,13 +2079,11 @@ void VR::ProcessInput()
                         m_HolsterInstantDrawUntilMs.store(GetTickCount64() + 1500u, std::memory_order_release);
                     }
                     m_BodyGripSelectionSerial.fetch_add(1u, std::memory_order_release);
-                    const bool freeDraw = m_FreeHandDraw.Slot() == target;
-                    if (freeDraw)
-                        NoteHolsterDrawRequest(target, localPlayer->Weapon_GetSlot(target)
-                            ? reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(target)) : 0u, true);
+                    const uintptr_t targetTag = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(target));
+                    const bool freeDraw = m_FreeHandDraw.Pending(targetTag);
+                    // The off hand squeezed: a refusal buzzes it (gameplay left).
+                    NoteHolsterDrawRequest(target, targetTag, true);
                     selectInventorySlot(target);
-                    // A refused free-hand draw buzzes the hand that squeezed.
-                    watchDraw(target, freeDraw ? m_FreeHandDraw.PhysicalLeft() : IsGameplayHandLeftPhysical(false));
                     Game::logMsg("[VR][Holster] off-hand %s slot=%d -> slot=%d",
                         freeDraw ? "draw" : (slot == activeSlot ? "holstered" : "swap"), slot + 1, target + 1);
                 }
@@ -2179,7 +2091,8 @@ void VR::ProcessInput()
                 {
                     Game::logMsg("[VR][Holster] free-hand draw of slot%d not sent (ready=%d active slot%d)",
                         slot + 1, ready ? 1 : 0, activeSlot + 1);
-                    m_FreeHandDraw.Cancel();
+                    if (localPlayer && slot >= 0 && slot < l4d2vr_holster::kZoneCount)
+                        m_FreeHandDraw.CancelTarget(reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(slot)));
                 }
             }
             if (grab.selectSlot >= 0 && grab.selectSlot < l4d2vr_holster::kZoneCount)
@@ -2197,7 +2110,6 @@ void VR::ProcessInput()
                 m_BodyGripSelectionSerial.fetch_add(1u, std::memory_order_release);
                 m_GripDrawSerial.fetch_add(1u, std::memory_order_release);
                 selectInventorySlot(grab.selectSlot);
-                watchDraw(grab.selectSlot, IsGameplayHandLeftPhysical(false));
                 Game::logMsg("[VR][Holster] grip draw slot=%d", grab.selectSlot + 1);
             }
             if (grab.putAwaySlot >= 0 && grab.putAwaySlot == activeSlot && m_HolsterEmptyHands && localPlayer)

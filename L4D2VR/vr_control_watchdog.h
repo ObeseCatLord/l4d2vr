@@ -52,7 +52,10 @@ namespace l4d2vr_control_watchdog
     constexpr std::uint64_t kControlNotReadyMs = 8000u;
     constexpr std::uint64_t kReloadServerWaitMs = 6000u;  // a transaction answers within 2.5 s
     constexpr std::uint64_t kReloadIdleStateMs = 120000u; // any other non-idle state, unchanged
-    constexpr std::uint64_t kDrawRefusedMs = 300u;
+    // 2.0.15 (s15 F3): the one refused-draw time (was 300 ms here and in two
+    // other watches): a `use` answers after a round trip plus a tick, so on a
+    // remote server 300 ms said "refused" for draws that then arrived.
+    constexpr std::uint64_t kDrawRefusedMs = 1000u;
     constexpr std::uint64_t kRetryMs = 10000u;            // repeat a recovery while still stuck
 
     struct Sample
@@ -69,6 +72,7 @@ namespace l4d2vr_control_watchdog
         bool useAction = false;        // healing, reviving, defib, using a device
         bool hasActiveWeapon = false;
         bool handsStowed = false;      // the item is put away on purpose (empty hands)
+        bool carryingProp = false;     // 2.0.15 (s15 F12): a gascan / propane / cola: no viewmodel by design
         std::uint64_t msSinceViewmodelDrawn = 0u;
         std::uint32_t gateBits = 0u;   // ReadGripGameplaySession().blocked
         bool controlReady = true;
@@ -99,7 +103,7 @@ namespace l4d2vr_control_watchdog
             std::uint32_t holding = 0u;
             if (watched)
             {
-                const bool gameTakesWeapons = s.ledge || s.controlledBySI || s.mounted || s.useAction;
+                const bool gameTakesWeapons = s.ledge || s.controlledBySI || s.mounted || s.useAction || s.carryingProp;
                 if (!s.hasActiveWeapon && !gameTakesWeapons && !s.handsStowed)
                     holding |= kNoActiveWeapon;
                 if (s.hasActiveWeapon && s.firstPerson && !gameTakesWeapons && !s.handsStowed && !s.incapacitated &&

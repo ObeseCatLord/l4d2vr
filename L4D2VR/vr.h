@@ -2478,21 +2478,14 @@ public:
 	bool m_ItemHandFreshPress = false;       // 2.0.11: ... and the toggle forgets the old hand's raw grip
 	l4d2vr_item_hand::DrawWatch m_ItemHandDrawWatch; // 2.0.11: undo a free-hand draw that never drew
 	l4d2vr_item_hand::FreeDraw m_FreeHandDraw;      // 2.0.15: the free hand's draw; the hands change when it lands
+	uint64_t m_FreeHandDrawLandedAtMs = 0u;          // 2.0.15 (s15 F11)
+	bool m_ItemHandCachedObserver = true;            // 2.0.15: last ProcessInput's view (UpdateItemHandFollowsGame)
+	bool m_ItemHandCachedAkimbo = false;
 	l4d2vr_item_hand::OwnerHands m_ItemOwners;      // 2.0.12: the hand each item returns to after a game-side switch
 	// Audit s15: log-only ownership invariants ([VR][Invariant], vr_invariants.h).
 	l4d2vr_invariant::Monitor m_OwnershipInvariants;
 	std::atomic<uint32_t> m_InvariantDropSends{ 0u }; // drop requests sent to the server (CreateMove)
 	// 2.0.12 (review s12 G4): a holster draw the game refuses.
-	int m_HolsterDrawWatchSlot = -1;
-	uint64_t m_HolsterDrawWatchMs = 0u;
-	bool m_HolsterDrawWatchPhysicalLeft = false;
-	bool m_HolsterDrawWatchHandChanged = false;
-	bool m_HolsterDrawWatchPrevLeft = false;
-	bool m_HolsterDrawWatchPrevHeld = false;
-	bool m_ItemHandFreeDrawPending = false;
-	uint64_t m_ItemHandFreeDrawMs = 0u;
-	bool m_ItemHandFreeDrawPrevLeft = false;
-	bool m_ItemHandFreeDrawPrevHeld = false;
 	std::atomic<uint32_t> m_HolsterDrawRefusedCount{ 0u };
 	uint32_t m_ItemOwnerModSerial = 0u;
 	std::atomic<uint32_t> m_ItemAutoReturnCount{ 0u };
@@ -2516,6 +2509,7 @@ public:
 	void CommitItemHandSwitch();
 	vr::VRActionHandle_t ItemHandRoleAction(vr::VRActionHandle_t action) const;
 	bool ItemHandReady(C_BasePlayer* localPlayer, bool isObserverOrIdle) const;
+	void UpdateItemHandFollowsGame();   // 2.0.15: before UpdateTracking (s15 F10)
 	void UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserverOrIdle, bool akimbo,
 		bool toggleApplies, bool gripValid, bool& gripDown, bool& gripJustPressed, uint32_t& weaponGripInputState);
 	// Audit s15: samples the ownership state once per frame and logs broken rules.

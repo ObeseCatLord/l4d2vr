@@ -147,7 +147,7 @@ void VR::ResetPhysicalStateForClassic()
     m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);
     m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
     m_LeftHolsterRequestSlot = -1;
-    m_HolsterDrawWatchSlot = -1;
+    m_FreeHandDraw.Cancel();
     // The held item goes back to the dominant hand (a holster draw is the only
     // other way an item changes hands, and classic has none).
     if (ItemHandIsPhysicalLeft() != m_LeftHanded)

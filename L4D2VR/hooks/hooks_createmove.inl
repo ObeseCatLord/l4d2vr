@@ -1699,7 +1699,10 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 						m_VR->m_InvariantDropSends.fetch_add(1u, std::memory_order_acq_rel); // audit s15: [VR][Invariant] drop-sent
 						Game::logMsg("[VR][GripDrop] client release cmd=%d weaponId=%d", cmd->command_number, activeWeaponId);
 					}
-					if (!gripDropSend && !s_manualInventoryThrowArmed && triggerPressedAfterUse)
+					// 2.0.15 (s15 F2): dropping is off: Use + trigger never arms an
+					// inventory drop (only with the future drop chord).
+					if (!gripDropSend && !s_manualInventoryThrowArmed && triggerPressedAfterUse &&
+						l4d2vr_drop::InventoryThrowEnabled())
 						s_manualInventoryThrowArmed = true;
 					// The trigger pulls the pin; the grenade's native attack never starts.
 					if (handThrowMode)

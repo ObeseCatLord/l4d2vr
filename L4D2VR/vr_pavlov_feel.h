@@ -549,15 +549,29 @@ namespace l4d2vr_pavlov_feel
     }
 
     // The wall test: the eye to the gun hand and the gun hand to the muzzle
-    // must be clear (fractions of the two traces, 1 = clear). A trace that
-    // starts inside a solid counts as blocked.
+    // must be clear (fractions of the two traces, 1 = clear). A gun hand
+    // inside a solid (the hand-to-muzzle trace starts solid) is blocked.
+    // 2.0.15 (audit s15 F9): an eye inside a solid (a roomscale lean into a
+    // wall or a prop puts the headset in it) says nothing about the gun: that
+    // stretch is then not used, only the hand-to-muzzle one (it blocked every
+    // shot before).
     inline bool MuzzleInWall(float eyeToHandFraction, bool eyeToHandStartSolid,
         float handToMuzzleFraction, bool handToMuzzleStartSolid)
     {
-        const bool eyeBlocked = eyeToHandStartSolid || (std::isfinite(eyeToHandFraction) && eyeToHandFraction < 0.999f);
+        const bool eyeBlocked = !eyeToHandStartSolid &&
+            std::isfinite(eyeToHandFraction) && eyeToHandFraction < 0.999f;
         const bool muzzleBlocked = handToMuzzleStartSolid ||
             (std::isfinite(handToMuzzleFraction) && handToMuzzleFraction < 0.999f);
         return eyeBlocked || muzzleBlocked;
+    }
+
+    // 2.0.15 (audit s15 F9): akimbo / a left-held pistol. The per-hand firing
+    // mask (bit 1 the gameplay right gun, bit 2 the left gun) without the guns
+    // whose own muzzle is in a wall: each pistol is blocked by its own muzzle
+    // only, never by the other hand's.
+    inline unsigned MuzzleWallFiringMask(unsigned firingMask, bool rightBlocked, bool leftBlocked)
+    {
+        return firingMask & ~((rightBlocked ? 1u : 0u) | (leftBlocked ? 2u : 0u));
     }
 
     // ---- Foregrip release ease (SPEC 2.3) ---------------------------------------

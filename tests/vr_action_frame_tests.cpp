@@ -14,6 +14,7 @@
 #include "../L4D2VR/vr_remote_shells.h"
 #include "../L4D2VR/vr_remote_magazines.h"
 #include "../L4D2VR/vr_pistol_reload.h"
+#include "../L4D2VR/vr_drop_policy.h"
 #include "openvr.h"
 #include <chrono>
 #include <cstdio>
@@ -141,6 +142,7 @@ struct VR
     int m_VrHandsTwoHandedGripWeaponId = 0;
     uintptr_t m_VrHandsTwoHandedGripWeaponTag = 0;
     std::atomic<bool> m_LeftHandPistolActive{false}, m_DualPistolsActive{false};
+    std::atomic<uint32_t> m_InvariantDropSends{0u};   // audit s15: drop requests sent ([VR][Invariant] drop-sent)
     std::atomic<unsigned> m_PistolOwnershipMask{2u}, m_ServerPhysicalInteractionVersion{1u};
     l4d2vr_magazine::SessionTracker m_MagazineInteractionSession;
     std::atomic<unsigned> m_MagazineInteractionSessionGeneration{0u};
@@ -342,7 +344,10 @@ static void ThrowFailureTests(bool carried)
     ThrowFixture f; f.vr.Frame();
     f.Step(carried,false,!carried);
     f.Step(carried,true,!carried);
-    Require(carried || f.s_manualInventoryThrowArmed,"inventory arms on genuine use-then-trigger press");
+    // 2.0.15 (s15 F2): dropping is off, so Use + trigger never arms an
+    // inventory drop; a carried prop's throw still works.
+    Require(!carried || !f.s_manualInventoryThrowArmed,"a carried prop does not arm the inventory throw");
+    Require(carried || !f.s_manualInventoryThrowArmed,"Use + trigger does not arm an inventory drop (dropping is off)");
     f.vr.Frame(vr::VRInputError_IPCError);
     // CreateMove misses the failed and edge-suppressed recovery Presents.
     f.vr.Frame(); f.vr.Frame();
@@ -353,7 +358,10 @@ static void ThrowFailureTests(bool carried)
     f.Step(carried,false,false);
     Require(!f.Emitted(),"neutral recovery is only a baseline");
     f.Step(carried,false,!carried); f.Step(carried,true,!carried); f.Step(carried,false,!carried);
-    Require(f.Emitted(),"fresh deliberate press and release still emits");
+    Require(!carried || f.Emitted(),"fresh deliberate press and release still throws a carried prop");
+    Require(carried || !f.Emitted(),"Use + trigger with an inventory item sends nothing (no drop)");
+    Require(carried || f.vr.m_InvariantDropSends.load() == 0u,"no inventory drop request is sent (drop-sent stays 0)");
+    Require(!carried || f.vr.m_InvariantDropSends.load() == 0u,"a carried prop's throw is not a drop request");
 
     ThrowFixture direct; direct.vr.Frame(); direct.Step(carried,false,!carried); direct.Step(carried,true,!carried);
     direct.vr.Frame(vr::VRInputError_IPCError);

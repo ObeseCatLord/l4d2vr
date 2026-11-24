@@ -26278,7 +26278,7 @@ namespace
     static void BeginPistolPickupAmmo(void* owner, PistolPickupAmmoContext& context)
     {
         if (!Hooks::m_VR || !Hooks::m_Game || !Hooks::m_VR->m_DualPistolsIndependentHandsEnabled ||
-            !Hooks::m_VR->m_GripReleaseDropEnabled || !ManualPistolLayoutIsVerified()) return;
+            !Hooks::m_VR->HandContactPickupActive() || !ManualPistolLayoutIsVerified()) return;
         int index = -1;
         l4d2vr_pistol::Hand pickup = l4d2vr_pistol::Hand::None;
         const bool executing = TryGetExecutingPistolPickup(owner, index, pickup);
@@ -26585,7 +26585,7 @@ static C_BaseEntity* ObjectPullGetClientNativeHighlightTarget(
 
 static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* candidate, bool left)
 {
-    if (!game || !vr || !candidate || !vr->m_GripReleaseDropEnabled)
+    if (!game || !vr || !candidate || !vr->HandContactPickupActive())
         return false;
 #ifdef _MSC_VER
     __try
@@ -26662,7 +26662,7 @@ static bool TraceGripContact(IEngineTrace* engine, const Ray_t& ray, CTraceFilte
 static void RefreshGripPickupContact(VR* vr, Game* game, C_BasePlayer* player, bool left)
 {
     if (!vr || !game || !player || !game->m_EngineTrace || !vr->m_IsVREnabled ||
-        !vr->m_GripReleaseDropEnabled || !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
+        !vr->HandContactPickupActive() || !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
         return;
     class ContactFilter final : public CTraceFilter
     {
@@ -27428,6 +27428,10 @@ namespace
     constexpr HooksGlowColor kGlowNextStep{ 0.030f, 0.048f, 0.068f };  // cool: what to do next
     constexpr HooksGlowColor kGlowInReach{ 0.050f, 0.075f, 0.100f };   // cool, brighter: spare within reach
     constexpr HooksGlowColor kGlowHolster{ 0.050f, 0.048f, 0.038f };   // neutral: hovered holster item
+    // 2.0.15 (s15 bug 2): the pump / bolt / slide to work is a clearer blue. At
+    // kGlowNextStep the auto shotgun's small dark charging handle (and a pump
+    // fore-end half under the support hand) showed almost no tint.
+    constexpr HooksGlowColor kGlowHandle{ 0.040f, 0.085f, 0.160f };
 
     void HooksDrawGlow(void* ecx, void* state, const ModelRenderInfo_t* info, void* bones, IMaterial* material,
         const HooksGlowColor& color)
@@ -28871,7 +28875,7 @@ void Hooks::DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelR
         }
         vr_vm_stabilize::Mat3x4* boltGlowBones = nullptr;
         if (glowMaterial && BuildReloadBoltGlowBones(m_VR, state, modelName, pBonesToWorldFinal, boltGlowBones) && boltGlowBones)
-            HooksDrawGlow(ecx, state, pDrawInfo, boltGlowBones, glowMaterial, kGlowNextStep);
+            HooksDrawGlow(ecx, state, pDrawInfo, boltGlowBones, glowMaterial, kGlowHandle);
     }
 
     if (drawMagazineInteractionCalibrationPreview &&

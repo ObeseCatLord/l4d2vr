@@ -139,7 +139,13 @@ bool VR::HolsterCatchRelease(uintptr_t weaponTag, int weaponId)
         in.toggleGrip ? in.putAwayReachMeters : in.dropDistanceMeters, in.handSpeedMetersPerSecond,
         action == l4d2vr_chest_sling::ReleaseAction::Sling ? "holstered" : "not caught (stays in the hand)");
     if (action != l4d2vr_chest_sling::ReleaseAction::Sling)
+    {
+        // 2.0.15 (s15 F8): a squeeze near the hip but outside its reach (the s15
+        // log: six tries 0.33-0.70 m away) is told, not only logged.
+        if (in.toggleGrip && handToHolster >= 0.0f && handToHolster <= 3.0f * in.putAwayReachMeters)
+            PlayHolsterFailureFeedback("the hand is not at the hip holster yet");
         return false;
+    }
     if (m_HolsterLayout.pavlovHips && sidearmOffHip != m_HolsterLayout.secondaryOffHip)
     {
         m_PavlovSidearmOffHip = sidearmOffHip;

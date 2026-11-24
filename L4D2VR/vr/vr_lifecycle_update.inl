@@ -2047,6 +2047,7 @@ void VR::Update()
 
     markPresentSpikeUpdatePhase(m_PresentSpikeUpdatePlayerUs);
 
+    UpdateItemHandFollowsGame();   // 2.0.15 (s15 F10): before the hand change is applied
     UpdateTracking();
     UpdateNativeViewmodelLeftHandOpenVRFingerCurls();
     UpdateNativeViewmodelRightHandOpenVRFingerCurls();

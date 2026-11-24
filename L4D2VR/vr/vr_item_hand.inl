@@ -14,6 +14,8 @@ void VR::RequestItemHand(bool physicalLeft, l4d2vr_item_hand::Reason reason)
     // Only the draw the watch belongs to (or its own undo) keeps it running.
     if (reason != l4d2vr_item_hand::Reason::HolsterDraw)
         m_ItemHandDrawWatch.Cancel();
+    if (reason == l4d2vr_item_hand::Reason::Reset)
+        m_FreeHandDraw.Cancel();
     m_ItemHandSwitch.Request(l4d2vr_item_hand::SwappedForPhysicalHand(m_LeftHanded, physicalLeft), reason);
 }
 
@@ -118,53 +120,176 @@ void VR::UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserve
         }
     }
 
-    // 2.0.12 (review s12 issue 15, E13, G5): an item the game switched to by
-    // itself (heal, pills, adrenaline, defib, throw, pack, dry primary, pickup,
-    // server switch, dismount) goes to the hand that last held it.
-    {
-        const uint64_t nowMs = GetTickCount64();
-        const uint32_t modSerial = m_BodyGripSelectionSerial.load(std::memory_order_acquire) +
-            m_GripDrawSerial.load(std::memory_order_acquire) +
-            m_GripTogglePickupSerial.load(std::memory_order_acquire) +
-            m_GripToggleAdoptSerial.load(std::memory_order_acquire) +
-            m_ChestSlingTakeSerial.load(std::memory_order_acquire);
-        if (modSerial != m_ItemOwnerModSerial)
-        {
-            m_ItemOwnerModSerial = modSerial;
-            m_ItemOwners.ModSelected(nowMs);
-        }
-        if (!m_AmbidextrousItemHands || !m_IsVREnabled || m_MouseModeEnabled || !localPlayer || isObserverOrIdle)
-        {
-            m_ItemOwners.Reset();
-        }
-        else
-        {
-            C_BaseCombatWeapon* const active = localPlayer->GetActiveWeapon();
-            int slot = -1;
-            for (int i = 0; active && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
-                if (localPlayer->Weapon_GetSlot(i) == active)
-                    slot = i;
-            const l4d2vr_item_hand::OwnerHands::Decision decision = m_ItemOwners.Update(
-                reinterpret_cast<uintptr_t>(active), slot, ItemHandIsPhysicalLeft(), m_LeftHanded,
-                m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active(),
-                m_RenderPlayerIncap.load(std::memory_order_relaxed), akimbo, nowMs);
-            if (decision.autoSwitch)
-            {
-                if (decision.change)
-                {
-                    m_ItemHandAdoptHeld = false;
-                    RequestItemHand(decision.physicalLeft, l4d2vr_item_hand::Reason::AutoReturn);
-                    m_ItemAutoReturnCount.fetch_add(1u, std::memory_order_acq_rel);
-                }
-                Game::logMsg("[VR][ItemHand] auto return: the game switched to slot%d; it goes to the %s hand (%s)",
-                    slot + 1, decision.physicalLeft ? "left" : "right", decision.change ? "moved" : "already there");
-            }
-        }
-    }
+    // 2.0.15 (s15 F10): the hand that follows a game switch (a landed
+    // free-hand draw, an auto return) is decided before the tracking update,
+    // UpdateItemHandFollowsGame, with what this frame knows.
+    m_ItemHandCachedObserver = !localPlayer || isObserverOrIdle;
+    m_ItemHandCachedAkimbo = akimbo;
 
     // Since 2.0.6 letting go never moves the item to the hand on the foregrip:
     // the owner's grip alone puts it away (vr_item_hand.h Ownership).
     (void)toggleApplies;
+}
+
+// 2.0.15 (s15 F10): runs at the start of every update, before the tracking
+// update applies a pending hand change, so a hand that follows a game switch
+// changes in the same frame the switch is seen (it used to be one frame later:
+// the new item was drawn for a frame in the previous hand).
+//  - A free-hand draw that landed goes to the hand that drew it (FreeDraw).
+//  - 2.0.12 (review s12 issue 15, E13, G5): an item the game switched to by
+//    itself (heal, pills, adrenaline, defib, throw, pack, dry primary, pickup,
+//    server switch, dismount) goes to the hand that last held that item.
+void VR::UpdateItemHandFollowsGame()
+{
+    C_BasePlayer* localPlayer = nullptr;
+    if (m_Game && m_Game->m_EngineClient && m_Game->m_EngineClient->IsInGame())
+        localPlayer = reinterpret_cast<C_BasePlayer*>(m_Game->GetClientEntity(m_Game->m_EngineClient->GetLocalPlayer()));
+    const uint64_t nowMs = GetTickCount64();
+    C_BaseCombatWeapon* const active = localPlayer ? localPlayer->GetActiveWeapon() : nullptr;
+    const uintptr_t activeTag = reinterpret_cast<uintptr_t>(active);
+    int slot = -1;
+    for (int i = 0; active && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
+        if (localPlayer->Weapon_GetSlot(i) == active)
+            slot = i;
+    const bool inControl = localPlayer && !m_ItemHandCachedObserver &&
+        !m_RenderPlayerIncap.load(std::memory_order_relaxed) &&
+        !m_RenderPlayerControlledBySI.load(std::memory_order_relaxed);
+    {
+        uintptr_t carried[l4d2vr_item_hand::OwnerHands::kSlots] = {};
+        for (int i = 0; localPlayer && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
+            carried[i] = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(i));
+        m_FreeHandDraw.Retain(carried, l4d2vr_item_hand::OwnerHands::kSlots);
+        const l4d2vr_item_hand::FreeDraw::Result result = m_FreeHandDraw.Update(inControl ? activeTag : 0u, nowMs);
+        const l4d2vr_item_hand::FreeDraw::Entry& entry = m_FreeHandDraw.Last();
+        if (result == l4d2vr_item_hand::FreeDraw::Result::Landed)
+        {
+            // The drawn item goes to the hand that drew it (it adopts the
+            // squeeze, held); the item that was in the other hand stays in its
+            // holster. The grab state belonged to that old item.
+            m_ItemHandAdoptHeld = true;
+            RequestItemHand(entry.physicalLeft, l4d2vr_item_hand::Reason::FreeHandDraw);
+            m_ItemOwners.Note(entry.slot, entry.physicalLeft, entry.target);
+            m_HolsterGrab.Reset();
+            Game::logMsg("[VR][Holster] draw of slot%d landed: it goes to the %s hand",
+                entry.slot + 1, entry.physicalLeft ? "left" : "right");
+        }
+        else if (result == l4d2vr_item_hand::FreeDraw::Result::Refused)
+        {
+            // A refused draw moved nothing (the watchdog reports and buzzes).
+            m_ItemOwners.CancelModSelected();
+            // The toggle grip counted the squeeze as a take: with nothing in
+            // the hands it must not stay "held" (its next squeeze would only
+            // let go of nothing).
+            const bool handsEmpty = activeTag == 0u || m_ChestSlungWeapon.load(std::memory_order_acquire) == activeTag;
+            if (handsEmpty && entry.physicalLeft == ItemHandIsPhysicalLeft() && m_GripToggle.Held())
+            {
+                m_GripToggle.Adopt(m_WeaponGripPhysicalDown, false);
+                m_HolsterGrab.Reset();
+            }
+            Game::logMsg("[VR][Holster] draw of slot%d did not land within %llu ms (active slot%d): nothing moved",
+                entry.slot + 1, static_cast<unsigned long long>(l4d2vr_item_hand::FreeDraw::kTimeoutMs), slot + 1);
+        }
+    }
+    const uint32_t modSerial = m_BodyGripSelectionSerial.load(std::memory_order_acquire) +
+        m_GripDrawSerial.load(std::memory_order_acquire) +
+        m_GripTogglePickupSerial.load(std::memory_order_acquire) +
+        m_GripToggleAdoptSerial.load(std::memory_order_acquire) +
+        m_ChestSlingTakeSerial.load(std::memory_order_acquire);
+    if (modSerial != m_ItemOwnerModSerial)
+    {
+        m_ItemOwnerModSerial = modSerial;
+        m_ItemOwners.ModSelected(nowMs);
+    }
+    if (!m_AmbidextrousItemHands || !m_IsVREnabled || m_MouseModeEnabled || !localPlayer || m_ItemHandCachedObserver)
+    {
+        m_ItemOwners.Reset();
+        return;
+    }
+    // The hand the item is in once a pending change (a landed draw, a take)
+    // is applied: that hand owns an item it drew.
+    const bool currentLeft = m_ItemHandSwitch.Pending()
+        ? l4d2vr_item_hand::ItemHandIsPhysicalLeft(m_LeftHanded, m_ItemHandSwitch.PendingTarget()) : ItemHandIsPhysicalLeft();
+    const l4d2vr_item_hand::OwnerHands::Decision decision = m_ItemOwners.Update(activeTag, slot, currentLeft,
+        m_LeftHanded, m_ItemHandSwitch.Pending() || m_ItemHandDrawWatch.Active() || m_FreeHandDraw.Active(),
+        m_RenderPlayerIncap.load(std::memory_order_relaxed), m_ItemHandCachedAkimbo, nowMs);
+    if (decision.autoSwitch)
+    {
+        if (decision.change)
+        {
+            m_ItemHandAdoptHeld = false;
+            RequestItemHand(decision.physicalLeft, l4d2vr_item_hand::Reason::AutoReturn);
+            m_ItemAutoReturnCount.fetch_add(1u, std::memory_order_acq_rel);
+        }
+        Game::logMsg("[VR][ItemHand] auto return: the game switched to slot%d; it goes to the %s hand (%s)",
+            slot + 1, decision.physicalLeft ? "left" : "right", decision.change ? "moved" : "already there");
+    }
+}
+
+// Audit s15: always-on, log-only ownership invariants (vr_invariants.h). Called
+// once per frame from the end of the holster block of ProcessInput, where the
+// body frame, the slots and both hands are known. It reads state and writes
+// "[VR][Invariant] <rule>: <what was seen>" (rate limited per rule); it never
+// changes input or state. The composed harness mirrors this sampling
+// (tests/ownership_sim/glue_model.h UpdateOwnershipInvariants).
+void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const l4d2vr_holster::BodyFrame* frame,
+    int activeSlot, std::uint32_t occupiedMask, bool freeHandGripDown)
+{
+    l4d2vr_invariant::Sample s{};
+    s.nowMs = GetTickCount64();
+    s.watched = ready && localPlayer != nullptr && frame != nullptr && frame->valid;
+    s.classic = ClassicGameplayActive();
+    C_BaseCombatWeapon* const active = localPlayer ? localPlayer->GetActiveWeapon() : nullptr;
+    s.activeItem = reinterpret_cast<uintptr_t>(active);
+    s.activeSlot = activeSlot;
+    for (int slot = 0; localPlayer && slot < 5; ++slot)
+        s.slotItem[slot] = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(slot));
+    const bool itemLeft = ItemHandIsPhysicalLeft();
+    const int itemHand = itemLeft ? 0 : 1;
+    const int freeHand = 1 - itemHand;
+    s.itemHandLeft = itemLeft;
+    s.stowedItem = m_ChestSlungWeapon.load(std::memory_order_acquire);
+    s.toggleMode = m_GripToggleEnabled;
+    s.toggleHeld = m_GripToggleEnabled && m_GripToggle.Held();
+    s.gripDown[itemHand] = m_WeaponGripPhysicalDown;
+    s.gripDown[freeHand] = freeHandGripDown;
+    const bool stowed = activeSlot >= 0 && StowedSlot() == activeSlot;
+    const int heldSlot = stowed ? -1 : activeSlot;
+    const bool carryingOther = active != nullptr && activeSlot < 0;
+    s.handEmpty[itemHand] = heldSlot < 0 && !carryingOther;
+    // The free hand takes from the body only when nothing else owns its grip
+    // (vr_process_input.inl: the free-hand holster press and its empty-hand rule).
+    s.handEmpty[freeHand] = !m_VrHandsTwoHandedGripActive && !m_MagazineInteractionLeftHandHolding &&
+        !IsMagazineInteractionLeftHandActive() && !MagazineInteractionOwnsGrip(true) &&
+        !m_LeftHandPistolActive.load(std::memory_order_acquire) &&
+        !m_DualPistolsActive.load(std::memory_order_acquire);
+    if (s.watched)
+    {
+        // The holster an empty hand would take from: every occupied one but
+        // the held item's own (a stowed item hangs in its holster).
+        std::uint32_t mask = occupiedMask;
+        if (heldSlot >= 0)
+            mask &= ~(1u << heldSlot);
+        s.holsterUnderHand[itemHand] = static_cast<int>(l4d2vr_holster::FindZone(*frame, m_HolsterLayout,
+            m_RightControllerPosAbs, mask, nullptr, HolsterBodyItemsFor(false)));
+        s.holsterUnderHand[freeHand] = static_cast<int>(l4d2vr_holster::FindZone(*frame, m_HolsterLayout,
+            m_LeftControllerPosAbs, mask, nullptr, HolsterBodyItemsFor(true)));
+        // 2.0.15: nearest grab wins: a hand nearer the stowed item than any
+        // other holster takes that item back (UpdateChestSling), not the other.
+        if (stowed)
+        {
+            const std::uint32_t others = mask & ~(1u << activeSlot);
+            if (HandAtStowedItem(*frame, m_RightControllerPosAbs, others, HolsterBodyItemsFor(false)))
+                s.holsterUnderHand[itemHand] = activeSlot;
+            if (HandAtStowedItem(*frame, m_LeftControllerPosAbs, others, HolsterBodyItemsFor(true)))
+                s.holsterUnderHand[freeHand] = activeSlot;
+        }
+    }
+    s.inOwnHolster = m_HolsterHandInOwnZone.load(std::memory_order_acquire);
+    s.refusedCount = m_HolsterDrawRefusedCount.load(std::memory_order_acquire);
+    s.stowCount = m_HolsterStowCount.load(std::memory_order_acquire);
+    s.takeCount = m_HolsterUnstowCount.load(std::memory_order_acquire);
+    s.dropSendCount = m_InvariantDropSends.load(std::memory_order_acquire);
+    m_OwnershipInvariants.Update(s, [](const char* line) { Game::logMsg("%s", line); });
 }
 
 // Self-test steps (see docs/physical-overhaul.md):
@@ -258,6 +383,11 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
             s_SavedToggle = m_GripToggleEnabled;
             m_GripToggleEnabled = true;
             cmd("give rifle"); cmd("give pipe_bomb"); cmd("give pain_pills");
+            // 2.0.15: an earlier step (ambimelee) may have put a melee weapon in
+            // the secondary slot; this flow needs the single pistol there.
+            C_WeaponCSBase* const secondary = player ? static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1)) : nullptr;
+            if (!secondary || secondary->GetWeaponID() != C_WeaponCSBase::PISTOL)
+                cmd("give pistol");
             button(m_ActionWeaponGrip, false); button(m_ActionOffHandGrip, false);
             button(m_ActionPrimaryAttack, false); button(m_ActionSecondaryAttack, false);
             SelfTestHoldRight(body::RightReady(), QAngle(0.0f, 0.0f, 0.0f));
@@ -409,6 +539,18 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
                 pills ? "still held" : "used");
             SelfTestReport("ambidextrous: pills to the mouth with the left hand", m_SelfTestValueC == 1 && !pills, detail);
             holdLeft(body::LeftReady(), QAngle(0.0f, 0.0f, 0.0f));
+            // 2.0.15: the game switched back to the rifle, which went to the
+            // right hand that last held it; only an empty hand draws (2.0.12),
+            // so the rifle is put away first (setup).
+            {
+                C_BaseCombatWeapon* const active = player->GetActiveWeapon();
+                const int activeSlot = SelfTestActiveSlot(player);
+                if (!ItemHandIsPhysicalLeft() && active && activeSlot >= 0 && activeSlot != 1 && StowedSlot() != activeSlot)
+                {
+                    StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+                    m_GripToggle.Adopt(false, false);
+                }
+            }
             SelfTestReachRight(body::RightHip(), SelfTestVec(60.0f, 0.0f, 0.0f), 0.8f);
         }
         if (at(31, 29.2f)) { button(m_ActionWeaponGrip, true); }

@@ -3337,6 +3337,7 @@ void VR::ParseConfigFileUnlocked()
     m_GameLaserSightEndOffset.z = std::clamp(m_GameLaserSightEndOffset.z, -256.0f, 256.0f);
     m_ManualThrowEnabled = getBool("ManualThrowEnabled", m_ManualThrowEnabled);
     m_GripReleaseDropEnabled = getBool("GripReleaseDropEnabled", false);
+    m_HandContactPickupEnabled = getBool("HandContactPickupEnabled", true);
     m_BodyGripInventoryEnabled = getBool("BodyGripInventoryEnabled", true);
     m_BodyGripInventoryUseModelPelvis = getBool("BodyGripInventoryUseModelPelvis", true);
     m_PhysicalReloadOnUnsupportedServers = getBool("PhysicalReloadOnUnsupportedServers", true);
@@ -3468,6 +3469,7 @@ void VR::ParseConfigFileUnlocked()
         };
         offsetOverride("HolsterGrenadeOffsetMeters", m_HolsterLayout.socket[l4d2vr_holster::SlotIndex(l4d2vr_holster::Zone::Throwable)]);
         offsetOverride("HolsterMagPouchOffsetMeters", m_HolsterLayout.magPouch);
+        offsetOverride("HolsterShellPouchOffsetMeters", m_HolsterLayout.shellPouch);
         // Review s12 7a / G1: only an empty hand takes from the body.
         m_HolsterGrabRequiresEmptyHand = getBool("HolsterGrabRequiresEmptyHand", true);
     }

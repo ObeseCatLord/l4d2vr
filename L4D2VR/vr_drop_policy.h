@@ -22,6 +22,10 @@ namespace l4d2vr_drop
 
     // The shipped mode. A future config key / binding replaces this.
     constexpr Mode kMode = Mode::Off;
+    // 2.0.15 (s15 F2): the older Use + trigger "inventory throw" (a drop of the
+    // held long gun, grenade, kit or pills) is part of the drop too: it arms
+    // only with the drop chord. A carried prop's throw is not a drop.
+    inline bool InventoryThrowEnabled() { return kMode == Mode::Chord; }
 
     // Slot 2: pistol 1, melee 19, chainsaw 20, magnum 32 (C_WeaponCSBase::WeaponID).
     inline bool IsSidearm(int weaponId)

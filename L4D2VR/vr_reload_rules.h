@@ -25,6 +25,46 @@ namespace l4d2vr_reload_rules
     // launcher (21), M60 (37) and chainsaw (20) keep the stock reload.
     inline constexpr bool UsesPhysicalReload(int id) { return IsShellFed(id) || HasDetachableMagazine(id); }
 
+    // ---- 2.0.15: a draw the game refuses because the gun is out of ammo ----
+    // L4D2 does not deploy a firearm with an empty clip and no reserve. The
+    // pistols and the magnum have infinite reserve; throwables and medical
+    // items are used up (removed) instead. The player gets a clear notice.
+    inline constexpr bool IsAmmoFirearm(int id)
+    {
+        return UsesPhysicalReload(id) || id == 21 || id == 37;
+    }
+    inline bool DrawRefusedOutOfAmmo(int weaponId, int clip, int reserve, bool infiniteReserve)
+    {
+        if (!IsAmmoFirearm(weaponId) || IsSidearm(weaponId) || infiniteReserve) return false;
+        return clip == 0 && reserve == 0;   // -1: not read
+    }
+    inline const char* WeaponDisplayName(int id)
+    {
+        switch (id)
+        {
+        case 1: return "Pistol";
+        case 2: return "SMG";
+        case 3: return "Pump shotgun";
+        case 4: return "Auto shotgun";
+        case 5: return "M16";
+        case 6: return "Hunting rifle";
+        case 7: return "Silenced SMG";
+        case 8: return "Chrome shotgun";
+        case 9: return "Desert rifle";
+        case 10: return "Military sniper";
+        case 11: return "SPAS shotgun";
+        case 21: return "Grenade launcher";
+        case 26: return "AK-47";
+        case 32: return "Magnum";
+        case 33: return "MP5";
+        case 34: return "SG552";
+        case 35: return "AWP";
+        case 36: return "Scout";
+        case 37: return "M60";
+        default: return "The gun";
+        }
+    }
+
     // ---- Issue 2a: "finished loading" is a fresh press -------------------------
     // The bolt/pump stage of a shell gun is armed only by a new press of the
     // interaction input (or the pump fore-end grip), never by the input that
@@ -152,8 +192,13 @@ namespace l4d2vr_reload_rules
         // the bolt stage is armed, a pump waits for its stroke, or a round is
         // in the tube/magazine with nothing in the chamber (SPAS/auto after a
         // dry reload, any gun drawn again with an empty chamber). Never while
-        // a spare is in the hand (the next step is the port).
-        const bool loadedEmptyChamber = in.chamberEmpty && in.clip > 0 && !in.holdingSpare && !in.holdingForSlap;
+        // a magazine is in the hand (the next step is the port). 2.0.15 (s15
+        // bug 2): a shell gun with a round in the tube and nothing chambered
+        // shows its pump / bolt while the next shell is in the hand too: the
+        // player may rack now or keep loading, and loading shell after shell
+        // (a new one taken ~0.1 s after each confirm) hid the cue all along.
+        const bool loadedEmptyChamber = in.chamberEmpty && in.clip > 0 && !in.holdingForSlap &&
+            (in.shellMode || !in.holdingSpare);
         if (in.waitingForBoltGrab || in.manualPumpBlocksFire || loadedEmptyChamber)
             hint |= kHintBolt;
         if (in.waitingForFresh && in.pouchHasSpare)

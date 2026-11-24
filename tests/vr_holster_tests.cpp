@@ -675,8 +675,144 @@ static void TestOwnHolsterBeatsOverlappingItem()
     }
 }
 
+// 2.0.15 (s15 bug 1): the magnum (slot2) in the right hand, the left hand's
+// free draw of the shotgun (slot1) lands and the grab state is reset for the
+// new item hand, which already squeezes (adopted, held). That hand can put the
+// shotgun back at its own holster; the magnum hand never drew anything (the
+// empty-hand rule), and the magnum can still go away at its hip.
+static void TestFreeDrawLandingThenPutAway()
+{
+    GrabFsm fsm;
+    GrabInput in{};
+    in.ready = true;
+    in.occupiedMask = 0x0Fu;
+    in.activeSlot = 1;          // the magnum, held
+    in.handEmpty = false;
+    in.handZone = Zone::None;   // the empty-hand rule: the magnum hand sees no other holster
+    in.gripDown = true;
+    GrabOutput out = fsm.Update(in);
+    CHECK(out.selectSlot == -1 && fsm.HeldSlot() == 1);
+    // The magnum hand squeezes at the shotgun's holster: no take.
+    in.gripDown = false;
+    fsm.Update(in);
+    in.gripDown = true;
+    out = fsm.Update(in);
+    CHECK(out.selectSlot == -1);
+    // The left hand's draw lands: slot1 active, the grab state is reset and
+    // the new item hand's adopted squeeze reads as holding the shotgun.
+    fsm.Reset();
+    in.activeSlot = 0;
+    in.gripDown = true;
+    out = fsm.Update(in);
+    CHECK(out.selectSlot == -1 && fsm.Holding() && fsm.HeldSlot() == 0);
+    // Let go inside the shotgun's own holster: it goes back.
+    in.gripDown = false;
+    in.ownZoneUnderHand = Zone::Primary;
+    out = fsm.Update(in);
+    CHECK(out.putAwaySlot == 0);
+    // Without the reset the stale magnum grab would never put the shotgun away.
+    GrabFsm stale;
+    GrabInput st = in;
+    st.activeSlot = 1;
+    st.gripDown = true;
+    st.ownZoneUnderHand = Zone::None;
+    stale.Update(st);
+    st.activeSlot = 0;
+    st.gripDown = false;
+    st.ownZoneUnderHand = Zone::Primary;
+    CHECK(stale.Update(st).putAwaySlot == -1);
+    // The magnum at its hip: a squeeze and let go puts it away.
+    GrabFsm hip;
+    GrabInput h{};
+    h.ready = true;
+    h.occupiedMask = 0x0Fu;
+    h.activeSlot = 1;
+    h.handEmpty = false;
+    h.ownZoneUnderHand = Zone::Secondary;
+    h.gripDown = true;
+    hip.Update(h);
+    h.gripDown = false;
+    CHECK(hip.Update(h).putAwaySlot == 1);
+}
+
+// 2.0.15 (s15 #2): the right hand takes the stowed magnum back at the hip with
+// a toggle grip (the press happens while the hand is still empty; the grip
+// then stays held). Its next squeeze there (the toggle lets go) puts it away
+// in ONE squeeze, as the left hand's take-back always did.
+static void TestTakeBackThenOneSqueezePutAway()
+{
+    GrabFsm fsm;
+    GrabInput in{};
+    in.ready = true;
+    in.occupiedMask = 0x0Fu;
+    in.handEmpty = true;
+    in.activeSlot = -1;                 // stowed: the hand is empty
+    in.handZone = Zone::None;           // the stowed item is taken back by the sling logic, not drawn
+    in.ownZoneUnderHand = Zone::Secondary;
+    in.gripDown = true;                 // squeeze 2: take-back
+    GrabOutput out = fsm.Update(in);
+    CHECK(out.selectSlot == -1 && !fsm.Holding());
+    in.activeSlot = 1;                  // the magnum is in the hand now; the toggle keeps the grip held
+    in.handEmpty = false;
+    out = fsm.Update(in);
+    CHECK(fsm.Holding() && fsm.HeldSlot() == 1);
+    out = fsm.Update(in);               // physical release: the toggle still holds
+    CHECK(out.putAwaySlot == -1);
+    in.gripDown = false;                // squeeze 3: the toggle lets go inside the hip
+    out = fsm.Update(in);
+    CHECK(out.putAwaySlot == 1);
+    // Away from the hip the same let-go keeps nothing put away (no drop either).
+    GrabFsm away;
+    GrabInput a = in;
+    a.activeSlot = 1;
+    a.gripDown = true;
+    away.Update(a);
+    a.ownZoneUnderHand = Zone::None;
+    a.gripDown = false;
+    CHECK(away.Update(a).putAwaySlot == -1);
+}
+
+// 2.0.15 (s15 #3): Classic holsters are pure selectors: a quick squeeze at the
+// hip selects the magnum, and letting go there (still in the zone) does not put
+// it back or switch to the rifle; squeezing the active item's own holster does
+// nothing.
+static void TestClassicSelectOnly()
+{
+    GrabFsm fsm;
+    GrabInput in{};
+    in.ready = true;
+    in.selectOnly = true;
+    in.occupiedMask = 0x03u;
+    in.activeSlot = 0;                  // the rifle
+    in.handZone = Zone::Secondary;      // the hip
+    in.gripDown = true;
+    GrabOutput out = fsm.Update(in);
+    CHECK(out.selectSlot == 1 && !fsm.Holding());
+    in.activeSlot = 1;                  // the magnum is selected
+    in.handZone = Zone::None;           // its own holster under the hand
+    in.ownZoneUnderHand = Zone::Secondary;
+    in.gripDown = false;                // released in the zone
+    out = fsm.Update(in);
+    CHECK(out.selectSlot == -1 && out.putAwaySlot == -1 && out.holsterTo == -1);
+    in.gripDown = true;                 // a squeeze at the active item's own holster
+    out = fsm.Update(in);
+    in.gripDown = false;
+    GrabOutput rel = fsm.Update(in);
+    CHECK(out.selectSlot == -1 && rel.putAwaySlot == -1 && rel.holsterTo == -1);
+    // Physical (not selectOnly) keeps the put-back on release in the own holster.
+    GrabFsm phys;
+    in.selectOnly = false;
+    in.gripDown = true;
+    phys.Update(in);
+    in.gripDown = false;
+    CHECK(phys.Update(in).holsterTo == 0);
+}
+
 int main()
 {
+    TestTakeBackThenOneSqueezePutAway();
+    TestClassicSelectOnly();
+    TestFreeDrawLandingThenPutAway();
     TestOwnHolsterBeatsOverlappingItem();
     TestForefrontLayoutRealisticBody();
     TestBodyGrabAnywhere();

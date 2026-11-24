@@ -203,8 +203,19 @@ static void TestWallPulse()
     CHECK(!MuzzleInWall(1.0f, false, 1.0f, false));
     CHECK(MuzzleInWall(0.5f, false, 1.0f, false));
     CHECK(MuzzleInWall(1.0f, false, 0.7f, false));
-    CHECK(MuzzleInWall(1.0f, false, 1.0f, true));
-    CHECK(MuzzleInWall(1.0f, true, 1.0f, false));
+    CHECK(MuzzleInWall(1.0f, false, 1.0f, true));             // the gun hand inside a wall
+    // 2.0.15 (audit s15 F9): the head inside a wall or prop (roomscale lean)
+    // does not block the gun; the hand-to-muzzle stretch still counts.
+    CHECK(!MuzzleInWall(1.0f, true, 1.0f, false));
+    CHECK(!MuzzleInWall(0.0f, true, 1.0f, false));
+    CHECK(MuzzleInWall(0.0f, true, 0.4f, false));
+    CHECK(MuzzleInWall(0.0f, true, 1.0f, true));
+    // Akimbo: each pistol is blocked by its own muzzle only.
+    CHECK(MuzzleWallFiringMask(3u, false, false) == 3u);
+    CHECK(MuzzleWallFiringMask(3u, true, false) == 2u);       // right muzzle in the wall: the left still fires
+    CHECK(MuzzleWallFiringMask(3u, false, true) == 1u);       // and the other way round
+    CHECK(MuzzleWallFiringMask(3u, true, true) == 0u);
+    CHECK(MuzzleWallFiringMask(2u, true, false) == 2u);       // left-held pistol only: the right hand has no gun
     CHECK(MuzzleReachMeters(35) > MuzzleReachMeters(1));
     CHECK(MuzzleReachMeters(19) == 0.0f && MuzzleReachMeters(13) == 0.0f);   // melee, molotov
 }

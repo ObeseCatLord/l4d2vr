@@ -98,14 +98,24 @@ int main()
         Check(w2.Update(loading, 121500u).stuck == 0u, "a state change restarts the clock");
     }
     {
-        // Holster draw refused (G4): the game did not deploy the item within 300 ms.
+        // Holster draw refused (G4): the game did not deploy the item within
+        // kDrawRefusedMs. 2.0.15 (s15 F3): one latency-tolerant time (1 s), so
+        // a 407 ms round trip is an answer on its way, not a refusal.
+        Check(kDrawRefusedMs >= 1000u, "the refused-draw time covers remote round trips");
         Watchdog w;
-        Sample s = Live(); s.drawPending = true; s.msSinceDrawRequest = 200u;
-        Check(w.Update(s, 0u).stuck == 0u, "200 ms: still coming");
-        s.msSinceDrawRequest = 320u;
-        Check((w.Update(s, 120u).recover & kDrawRefused) != 0u, "320 ms and not active: refused");
+        Sample s = Live(); s.drawPending = true; s.msSinceDrawRequest = 450u;
+        Check(w.Update(s, 0u).stuck == 0u, "450 ms (a slow server): still coming");
+        s.msSinceDrawRequest = kDrawRefusedMs + 20u;
+        Check((w.Update(s, 120u).recover & kDrawRefused) != 0u, "past the time and not active: refused");
         s.drawArrived = true;
         Check(w.Update(s, 200u).stuck == 0u, "arrived: fine");
+    }
+    {
+        // 2.0.15 (s15 F12): a carried prop shows no viewmodel by design.
+        Watchdog w;
+        Sample s = Live(); s.hasActiveWeapon = true; s.carryingProp = true; s.msSinceViewmodelDrawn = 30000u;
+        Check((w.Update(s, 0u).stuck & kNoViewmodel) == 0u && (w.Update(s, 20000u).stuck & kNoViewmodel) == 0u,
+            "carrying a gascan: no no-viewmodel gate");
     }
     {
         Check(PickRecoverySlot(0x1Fu, 0u) == 1, "secondary first");

@@ -180,6 +180,17 @@ namespace l4d2vr_holster
         // grenade (was (0.07, -0.10, 0.32) = HMD - 0.28 m).
         Vector magPouch{ 0.06f, -0.15f, 0.27f };
         float magPouchReachMeters = 0.15f;
+        // 2.0.15 (s15 bug 3): shotgun shells get their own pouch, Forefront's
+        // SlugPouchTransform (HMD right -0.01, up -0.27, forward +0.13: centre
+        // chest, research/forefront/HOLSTERS.md), 3 cm toward the off hand so
+        // it keeps ~20 cm from the grenade pocket. Looking down (~64 degrees)
+        // it is in view; the magazine pouch (HMD -0.33, 15 cm to the off side,
+        // ~80 degrees down) was below most headsets' view. The pavlov layout
+        // keeps its hips (pavlovHips) for shells too.
+        Vector shellPouch{ 0.13f, -0.04f, 0.33f };
+        // Set every frame by the game: the gun in the hand is shell fed, so
+        // the pouch (and the holsters' yield to it) is the shell pouch.
+        bool shellPouchActive = false;
         // 2.0.9: an item hanging on the body is grabbed anywhere on its drawn
         // body (an oriented box around the model in its holstered pose,
         // ItemBodyBox), not only at its handle: the hand's centre within this
@@ -272,6 +283,7 @@ namespace l4d2vr_holster
         layout.socket[3] = Vector(0.081f, 0.0f, 0.238f);    // chest centre-low (0.081, 0, -0.512)
         layout.socket[4] = Vector(0.054f, -0.144f, 0.325f); // middle pocket (0.054, -0.144, -0.425)
         layout.magPouch = Vector(-0.023f, -0.187f, 0.19f);  // off-hand ammo pouch (-0.023, -0.187, -0.560)
+        layout.shellPouch = layout.magPouch;                // Pavlov: shells come from the same pouch
         layout.hipReachMeters = 0.17f;
         // 2.0.14: Pavlov's hip capsules (r 20 cm, half-height 44 cm at HMD
         // (-0.225, +-0.352, -0.69)) against the 11.5 cm hand sphere; both hips
@@ -643,6 +655,12 @@ namespace l4d2vr_holster
         return found;
     }
 
+    // 2.0.15: the pouch point the gun in the hand uses (root frame).
+    inline const Vector& PouchLocal(const Layout& layout)
+    {
+        return layout.shellPouchActive ? layout.shellPouch : layout.magPouch;
+    }
+
     inline float MagazinePouchDistanceMeters(const BodyFrame& frame, const Layout& layout, const Vector& hand,
         bool secondaryOnBody = false)
     {
@@ -654,7 +672,7 @@ namespace l4d2vr_holster
             float distance = 1.0e9f;
             return PavlovHipPouch(frame, layout, hand, secondaryOnBody, point, distance) ? distance : 1.0e9f;
         }
-        const Vector d = hand - RootToWorld(frame, layout.magPouch);
+        const Vector d = hand - RootToWorld(frame, PouchLocal(layout));
         return std::sqrt(DotProduct(d, d)) / frame.unitsPerMeter;
     }
 
@@ -1158,6 +1176,10 @@ namespace l4d2vr_holster
         // takes an item from the body. A hand that holds something only puts
         // its own item away at its own holster.
         bool handEmpty = true;
+        // 2.0.15 (s15 #3, Classic): holsters are pure selectors. A squeeze in a
+        // zone selects that slot once; nothing is held, a release does nothing
+        // (no put-back, no switch to another slot).
+        bool selectOnly = false;
     };
 
     struct GrabOutput
@@ -1191,6 +1213,27 @@ namespace l4d2vr_holster
             const bool pressed = in.gripDown && !m_WasDown;
             const bool released = !in.gripDown && m_WasDown;
             m_WasDown = in.gripDown;
+
+            if (in.selectOnly)
+            {
+                m_Holding = false;
+                m_HeldSlot = -1;
+                if (pressed && in.handZone != Zone::None && SlotIndex(in.handZone) != in.activeSlot)
+                    out.selectSlot = SlotIndex(in.handZone);
+                return out;
+            }
+
+            // 2.0.15 (s15 #2): an item that came into the hand while the grip was
+            // already down (the stowed item taken back by this hand, a pickup the
+            // grip adopted) is held by that grip: its release inside the item's own
+            // holster puts it away. Before, the press edge had happened while the
+            // hand was still empty, so nothing was held and the first squeeze back
+            // in the holster did nothing (a second squeeze was needed).
+            if (in.gripDown && !pressed && !m_Holding && in.activeSlot >= 0)
+            {
+                m_Holding = true;
+                m_HeldSlot = in.activeSlot;
+            }
 
             if (pressed && in.handZone != Zone::None && in.handEmpty)
             {

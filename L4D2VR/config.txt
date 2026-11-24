@@ -439,6 +439,8 @@ AimLineColor=255,0,0,100
 
 ManualThrowEnabled=true
 GripReleaseDropEnabled=false
+// 2.0.15: squeeze a weapon or item lying in the world with an empty hand to pick it up (Physical mode; Classic uses Use).
+HandContactPickupEnabled=true
 BodyGripInventoryEnabled=true
 // Forefront-style holsters: long gun on a sling across the chest, pistol or melee on the dominant hip,
 // grenade on the dominant upper chest, pills/adrenaline on the other hip, magazines on the off-hand upper
@@ -582,6 +584,9 @@ HolsterGrabRequiresEmptyHand=true
 // from the holster root (0.60 m below your eyes in forefront, 0.75 m in pavlov), e.g. 0.05,0.15,0.29.
 HolsterGrenadeOffsetMeters=auto
 HolsterMagPouchOffsetMeters=auto
+// 2.0.15: shotgun shells come from their own pouch at the centre of the chest (Forefront's slug pouch), in view
+// when you look down. auto = the layout's place, or forward,toward-your-gun-hand,up metres from the holster root.
+HolsterShellPouchOffsetMeters=auto
 HolsterItemsVisible=true
 // No weapon switch plays the draw animation: the item is simply in your hand.
 HolsterInstantDraw=true

@@ -43,6 +43,7 @@ namespace
         // always holds the active weapon.
         { "GripToggle", &VR::m_GripToggleEnabled, false },
         { "GripReleaseDropEnabled", &VR::m_GripReleaseDropEnabled, false },
+        { "HandContactPickupEnabled", &VR::m_HandContactPickupEnabled, false },
         { "HolsterReleaseDrop", &VR::m_HolsterReleaseDropEnabled, false },
         { "HolsterInstantDraw", &VR::m_HolsterInstantDraw, false },
         { "HolsterGrabRequiresEmptyHand", &VR::m_HolsterGrabRequiresEmptyHand, false },
@@ -146,7 +147,7 @@ void VR::ResetPhysicalStateForClassic()
     m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);
     m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
     m_LeftHolsterRequestSlot = -1;
-    m_HolsterDrawWatchSlot = -1;
+    m_FreeHandDraw.Cancel();
     // The held item goes back to the dominant hand (a holster draw is the only
     // other way an item changes hands, and classic has none).
     if (ItemHandIsPhysicalLeft() != m_LeftHanded)
@@ -234,6 +235,13 @@ void VR::UpdateGameplayMode(bool inGame)
         Game::logMsg("[VR][GameplayMode] effective=%s config=%s reason=%s",
             EffectiveName(r.effective), ConfigName(m_GameplayModeConfig), ReasonName(r.reason));
     }
+}
+
+void VR::ShowHudNotice(const std::string& text, uint64_t durationMs)
+{
+    std::lock_guard<std::mutex> lock(m_GameplayModeNoticeMutex);
+    m_GameplayModeNoticeText = text;
+    m_GameplayModeNoticeUntilMs = GetTickCount64() + durationMs;
 }
 
 bool VR::GetGameplayModeNotice(std::string& text) const

@@ -320,8 +320,50 @@ static void TestPavlovHips2014()
     CHECK(std::fabs(SocketOf(ffOff, Zone::Secondary).y - ff.socket[1].y) < 1e-6f);
 }
 
+// 2.0.15 (s15 bug 3): shotgun shells come from Forefront's slug pouch at the
+// centre of the chest, in view when looking down; magazines keep their pouch.
+static void TestShellPouch()
+{
+    const Layout ff = MakeLayout(LayoutKind::Forefront);
+    // HMD (forward 0.13, 0.04 to the off hand, -0.27): Forefront's SlugPouchTransform
+    // (right -0.01, up -0.27, forward +0.13) nudged 3 cm off-hand.
+    CHECK(std::fabs(HmdZ(ff, ff.shellPouch) - -0.27f) < 0.005f);
+    CHECK(ff.shellPouch.x >= 0.10f && std::fabs(ff.shellPouch.y) <= 0.06f);
+    // Nearer the centre and higher than the magazine pouch (it was 15 cm off-hand, 33 cm down).
+    CHECK(std::fabs(ff.shellPouch.y) < std::fabs(ff.magPouch.y) && ff.shellPouch.z > ff.magPouch.z);
+    // Looking-down angle under ~65 degrees (the magazine pouch is ~80).
+    const float shellDown = std::atan2(-HmdZ(ff, ff.shellPouch),
+        std::sqrt(ff.shellPouch.x * ff.shellPouch.x + ff.shellPouch.y * ff.shellPouch.y)) * 57.2958f;
+    CHECK(shellDown < 66.0f);
+    // At least ~20 cm from the grenade pocket.
+    const Vector gs = ff.socket[2] - ff.shellPouch;
+    CHECK(std::sqrt(DotProduct(gs, gs)) >= 0.19f);
+    // The pouch point follows the gun in the hand.
+    Layout live = ff;
+    CHECK(&PouchLocal(live) == &live.magPouch);
+    live.shellPouchActive = true;
+    CHECK(&PouchLocal(live) == &live.shellPouch);
+    for (int handed = 0; handed < 2; ++handed)
+    {
+        const BodyFrame f = Frame(live, handed == 1);
+        const Vector pouch = RootToWorld(f, live.shellPouch);
+        CHECK(MagazinePouchDistanceMeters(f, live, pouch) < 0.001f);
+        // The shell pouch is no holster, and the holsters still work around it.
+        CHECK(FindZone(f, live, pouch, 0x1Fu) == Zone::None);
+        for (int z = 0; z < kZoneCount; ++z)
+            CHECK(FindZone(f, live, ZoneCenterWorld(f, live, static_cast<Zone>(z)), 0x1Fu) == static_cast<Zone>(z));
+        // Mirrored for the left-handed: 4 cm toward the off hand either way.
+        const Vector local = ToLocal(f, pouch);
+        CHECK(local.y < -0.02f && local.y > -0.06f);
+    }
+    // The pavlov layout keeps shells at its own pouch (its hips in Physical).
+    const Layout pv = MakeLayout(LayoutKind::Pavlov);
+    CHECK(pv.shellPouch.x == pv.magPouch.x && pv.shellPouch.y == pv.magPouch.y && pv.shellPouch.z == pv.magPouch.z);
+}
+
 int main()
 {
+    TestShellPouch();
     TestLayoutTables();
     TestEveryZoneReachable();
     TestGrenadeHeightAndEmptyHand();

@@ -57,6 +57,7 @@
 #include "vr_dual_reload.h"
 #include "vr_hand_pose_library.h"
 #include "vr_item_hand.h"
+#include "vr_invariants.h"
 #include "vr_hand_mirror.h"
 #include "vr_left_hand_remap.h"
 #include "vr_gun_hand_anchor.h"
@@ -1474,6 +1475,11 @@ public:
 
 	bool m_ManualThrowEnabled = true;
 	bool m_GripReleaseDropEnabled = false;
+	// 2.0.15 (s15 #4): an empty hand squeezing a world item picks it up (Physical;
+	// Classic uses Use). Separate from GripReleaseDropEnabled, which used to
+	// switch hand pickups off together with dropping.
+	bool m_HandContactPickupEnabled = true;
+	bool HandContactPickupActive() const { return m_GripReleaseDropEnabled || m_HandContactPickupEnabled; }
     std::atomic<unsigned> m_ServerPhysicalInteractionVersion{ 0u };
     std::atomic<uint32_t> m_ServerFeatureMask{ 0u };
     bool ServerFeature(uint32_t bit) const
@@ -1518,6 +1524,8 @@ public:
     void ApplyGameplayModeOverrides(bool classic);
     void ResetPhysicalStateForClassic();
     bool GetGameplayModeNotice(std::string& text) const;
+    // 2.0.15: a short in-headset notice on the same panel (e.g. a gun out of ammo).
+    void ShowHudNotice(const std::string& text, uint64_t durationMs = kGameplayModeNoticeMs);
 	bool m_MagazineReleaseButtonRequired = true;
 	bool m_MagazineInteractionAutoEjectWhenEmpty = false;
 	bool m_MagazineEmptyGlowEnabled = true;
@@ -1808,7 +1816,7 @@ public:
     // A squeeze of the owning hand over another holster with its item kept
     // (Pavlov PutFailure): a click and the AmmoGrab pattern.
     std::atomic<bool> m_HolsterHandOverWrongZone{ false };
-    void PlayHolsterFailureFeedback();
+    void PlayHolsterFailureFeedback(const char* why);
     // Pavlov AmmoGrab on a holster take or put with the pavlov layout in
     // Physical mode, else the given pulse.
     void HolsterTakePutHaptic(bool physicalLeft, float durationSeconds, float frequency, float amplitude);
@@ -1846,6 +1854,7 @@ public:
     }
     l4d2vr_holster::Layout m_HolsterLayout{};
     l4d2vr_holster::GrabFsm m_HolsterGrab;
+    uintptr_t m_HolsterGrabItem = 0u;   // 2.0.15 (s15 F17): the active item the grab state belongs to
     struct HolsterRenderItem
     {
         void* renderable = nullptr;   // IClientRenderable of the carried weapon entity
@@ -2469,18 +2478,14 @@ public:
 	bool m_ItemHandForceGripUpFrame = false; // a holster draw: the new item hand presses afresh next frame
 	bool m_ItemHandFreshPress = false;       // 2.0.11: ... and the toggle forgets the old hand's raw grip
 	l4d2vr_item_hand::DrawWatch m_ItemHandDrawWatch; // 2.0.11: undo a free-hand draw that never drew
+	l4d2vr_item_hand::FreeDraw m_FreeHandDraw;      // 2.0.15: the free hand's draw; the hands change when it lands
+	bool m_ItemHandCachedObserver = true;            // 2.0.15: last ProcessInput's view (UpdateItemHandFollowsGame)
+	bool m_ItemHandCachedAkimbo = false;
 	l4d2vr_item_hand::OwnerHands m_ItemOwners;      // 2.0.12: the hand each item returns to after a game-side switch
+	// Audit s15: log-only ownership invariants ([VR][Invariant], vr_invariants.h).
+	l4d2vr_invariant::Monitor m_OwnershipInvariants;
+	std::atomic<uint32_t> m_InvariantDropSends{ 0u }; // drop requests sent to the server (CreateMove)
 	// 2.0.12 (review s12 G4): a holster draw the game refuses.
-	int m_HolsterDrawWatchSlot = -1;
-	uint64_t m_HolsterDrawWatchMs = 0u;
-	bool m_HolsterDrawWatchPhysicalLeft = false;
-	bool m_HolsterDrawWatchHandChanged = false;
-	bool m_HolsterDrawWatchPrevLeft = false;
-	bool m_HolsterDrawWatchPrevHeld = false;
-	bool m_ItemHandFreeDrawPending = false;
-	uint64_t m_ItemHandFreeDrawMs = 0u;
-	bool m_ItemHandFreeDrawPrevLeft = false;
-	bool m_ItemHandFreeDrawPrevHeld = false;
 	std::atomic<uint32_t> m_HolsterDrawRefusedCount{ 0u };
 	uint32_t m_ItemOwnerModSerial = 0u;
 	std::atomic<uint32_t> m_ItemAutoReturnCount{ 0u };
@@ -2504,8 +2509,12 @@ public:
 	void CommitItemHandSwitch();
 	vr::VRActionHandle_t ItemHandRoleAction(vr::VRActionHandle_t action) const;
 	bool ItemHandReady(C_BasePlayer* localPlayer, bool isObserverOrIdle) const;
+	void UpdateItemHandFollowsGame();   // 2.0.15: before UpdateTracking (s15 F10)
 	void UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserverOrIdle, bool akimbo,
 		bool toggleApplies, bool gripValid, bool& gripDown, bool& gripJustPressed, uint32_t& weaponGripInputState);
+	// Audit s15: samples the ownership state once per frame and logs broken rules.
+	void UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const l4d2vr_holster::BodyFrame* frame,
+		int activeSlot, std::uint32_t occupiedMask, bool freeHandGripDown);
 	// If false: movement (walk axis) follows HMD yaw ("head-oriented locomotion").
 	// If true:  movement follows the right-hand controller yaw ("hand-oriented locomotion").
 	bool m_MoveDirectionFromController = false;
@@ -4454,8 +4463,24 @@ public:
 	std::atomic<int> m_MuzzleInWallWeaponId{ 0 };
 	l4d2vr_pavlov_feel::WallPulseTimer m_MuzzleWallPulse;
 	std::atomic<uint32_t> m_MuzzleWallBlockedShots{ 0u };
+	// 2.0.15 (audit s15 F9): akimbo / a left-held pistol is tested per gun (each
+	// hand's own muzzle); the dual trigger router drops only that gun's shot.
+	// m_MuzzleInWall is then the right gun's state and the whole-command block
+	// (MuzzleWallBlocksFire) does not apply.
+	std::atomic<bool> m_MuzzleInWallLeft{ false };
+	std::atomic<bool> m_MuzzleWallPerHand{ false };
+	l4d2vr_pavlov_feel::WallPulseTimer m_MuzzleWallPulseLeft;
 	void UpdateMuzzleWallBlock(C_BasePlayer* localPlayer);
-	bool MuzzleWallBlocksFire() const { return m_MuzzleInWall.load(std::memory_order_acquire); }
+	bool MuzzleWallBlocksFire() const
+	{
+		return m_MuzzleInWall.load(std::memory_order_acquire) && !m_MuzzleWallPerHand.load(std::memory_order_acquire);
+	}
+	// gameplayLeft: the free hand's pistol (akimbo or left-held).
+	bool MuzzleWallBlocksHand(bool gameplayLeft) const
+	{
+		return gameplayLeft ? m_MuzzleInWallLeft.load(std::memory_order_acquire)
+			: m_MuzzleInWall.load(std::memory_order_acquire);
+	}
 	void PlayMuzzleWallDryClick();
 	bool m_AimLineHitsFriendly = false;           // updated from a ray trace (aim ray)
 	// Extra radius (meters) for the friendly-fire aim guard trace.

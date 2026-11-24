@@ -1250,7 +1250,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 			const bool weaponGripDown = (weaponGripInputState & 2u) != 0u;
             const uint32_t gripNowMs = static_cast<uint32_t>(GetTickCount64());
             const uint32_t probeLeftGrip = m_VR->m_PistolOffhandGripState.load(std::memory_order_acquire);
-            if (gripSession.gameplay && m_VR->m_GripReleaseDropEnabled &&
+            if (gripSession.gameplay && m_VR->HandContactPickupActive() &&
                 ((weaponGripActionActive && weaponGripDown) || (probeLeftGrip & 3u) == 3u))
             {
                 if (weaponGripActionActive && weaponGripDown)
@@ -1266,7 +1266,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             const bool holsterGripHoldMode = m_VR->m_HolsterReleaseDropEnabled &&
                 m_VR->m_BodyGripInventoryEnabled && m_VR->m_HolsterPavlovLayoutEnabled;
             const bool gripPickupEligible = gripSession.gameplay &&
-                (m_VR->m_GripReleaseDropEnabled || holsterGripHoldMode) &&
+                (m_VR->HandContactPickupActive() || holsterGripHoldMode) &&
                 l4d2vr_wire::SupportsPhysicalVersion(m_VR->m_ServerPhysicalInteractionVersion.load(std::memory_order_acquire)) &&
                 m_VR->m_IsVREnabled && m_VR->m_EncodeVRUsercmd && s_ServerUnderstandsVR &&
                 !m_VR->m_ForceNonVRServerMovement && !m_VR->m_SuppressPlayerInput &&
@@ -1329,7 +1329,12 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             if ((s_holsterDrawPickup.Update(holsterDrawEligible, weaponGripActionActive, weaponGripDown, false,
                     gripNowMs, activeWeaponTag) & l4d2vr_physical::PickupIntent::AdoptWeapon) != 0u)
                 s_pendingGripAdoption = activeWeaponTag;
-            const unsigned pickupResult = s_gripPickup.Update(rightPickupAllowed && !useLeft,
+            // 2.0.15 (s15 #4): only an empty item hand picks a world item up
+            // (Pavlov / Forefront, the same rule as the holsters): nothing in
+            // it, or its item put away (stowed on the body).
+            const bool itemHandEmptyForPickup = !m_VR->m_HolsterGrabRequiresEmptyHand || activeWeaponTag == 0u ||
+                emptyHandsPlaceholderActive || m_VR->m_ChestSlungWeapon.load(std::memory_order_acquire) == activeWeaponTag;
+            const unsigned pickupResult = s_gripPickup.Update(rightPickupAllowed && !useLeft && itemHandEmptyForPickup,
                 weaponGripActionActive, weaponGripDown,
                 pickupOffer != 0u && gripNowMs - pickupOffer <= 100u,
                 gripNowMs, activeWeaponTag);
@@ -1473,7 +1478,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             // holster keeps the item and says so (Pavlov PutFailure cue).
             if (gripDropRequested && pistolDropHand == l4d2vr_dual::Hand::None &&
                 m_VR->m_HolsterHandOverWrongZone.load(std::memory_order_acquire))
-                m_VR->PlayHolsterFailureFeedback();
+                m_VR->PlayHolsterFailureFeedback(nullptr);
 			// Hand throw: tap the trigger (pin), let go of the grip to throw; or
 			// hold the trigger through the swing and let go of it.
 			bool handThrowNow = false;
@@ -1691,9 +1696,13 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
                             ? pistolDropHand : l4d2vr_dual::Hand::Right;
                         cmd->impulse = l4d2vr_grip::kReleaseImpulse;
 						carryButtons |= (encodedWeaponId & 0x3Fu) << kManualCarryThrowWeaponShift;
+						m_VR->m_InvariantDropSends.fetch_add(1u, std::memory_order_acq_rel); // audit s15: [VR][Invariant] drop-sent
 						Game::logMsg("[VR][GripDrop] client release cmd=%d weaponId=%d", cmd->command_number, activeWeaponId);
 					}
-					if (!gripDropSend && !s_manualInventoryThrowArmed && triggerPressedAfterUse)
+					// 2.0.15 (s15 F2): dropping is off: Use + trigger never arms an
+					// inventory drop (only with the future drop chord).
+					if (!gripDropSend && !s_manualInventoryThrowArmed && triggerPressedAfterUse &&
+						l4d2vr_drop::InventoryThrowEnabled())
 						s_manualInventoryThrowArmed = true;
 					// The trigger pulls the pin; the grenade's native attack never starts.
 					if (handThrowMode)
@@ -1710,6 +1719,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 					{
 						const uint32_t encodedWeaponId = static_cast<uint32_t>(activeWeaponId + 1);
 						carryButtons |= (encodedWeaponId & 0x3Fu) << kManualCarryThrowWeaponShift;
+						m_VR->m_InvariantDropSends.fetch_add(1u, std::memory_order_acq_rel); // audit s15: [VR][Invariant] drop-sent
 						Game::logMsg(
 							"[VR][ManualInventoryThrow] client release cmd=%d weaponId=%d weapon=%s netclass=%s",
 							cmd->command_number,
@@ -1821,6 +1831,23 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
         // IncapReload) the per-hand magazine counts are not kept: the clip decides.
         if (m_Game->GetConVarIntDirect("sv_infinite_ammo", -1) == 0 && !m_VR->IncapBlocksPhysicalReload())
             firingMask &= l4d2vr_pistol_prediction::FiringMask(handAmmo);
+        // 2.0.15 (audit s15 F9, Physical): a pistol whose own muzzle is in a
+        // wall does not fire (its trigger gives the dry click); the other
+        // hand's pistol still does.
+        {
+            static uint32_t s_prevMuzzleWallTriggers = 0u;
+            if (m_VR->PhysicalGameplayActive())
+            {
+                const bool rightWall = m_VR->MuzzleWallBlocksHand(false);
+                const bool leftWall = m_VR->MuzzleWallBlocksHand(true);
+                const uint32_t pressed = triggers & ~s_prevMuzzleWallTriggers;
+                if ((rightWall && (firingMask & 1u) != 0u && (pressed & 2u) != 0u) ||
+                    (leftWall && (firingMask & 2u) != 0u && (pressed & 8u) != 0u))
+                    m_VR->PlayMuzzleWallDryClick();
+                firingMask = l4d2vr_pavlov_feel::MuzzleWallFiringMask(firingMask, rightWall, leftWall);
+            }
+            s_prevMuzzleWallTriggers = triggers;
+        }
         dualShotHand = s_dualPistolTriggers.Update(eligible,
             (firingMask & 1u) != 0u && (triggers & 2u) != 0u,
             (firingMask & 2u) != 0u && (triggers & 8u) != 0u, clip);

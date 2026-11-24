@@ -875,7 +875,7 @@ namespace
         // fixed ammo pouch). When the other hand holds the gun (vr_item_hand.h)
         // the free hand reaches across the chest for it: mirroring it would put
         // it on top of the grenade holster.
-        const Vector pouchLocal = vr->m_HolsterLayout.magPouch;
+        const Vector pouchLocal = l4d2vr_holster::PouchLocal(vr->m_HolsterLayout);
         point = l4d2vr_holster::RootToWorld(frame, pouchLocal);
         // 2.0.14 (pavlov layout, Physical): both hips are pouches; the spare is
         // at the hip the support hand reaches (UpdateMagazineInteraction).
@@ -6398,6 +6398,18 @@ bool VR::UpdateMagazineInteraction(
         if (!hint.waitingForFresh)
             m_ReloadSpareNear.store(false, std::memory_order_release);
         reloadHintMask = l4d2vr_reload_rules::BuildReloadHintMask(hint);
+        // 2.0.15: one line per cue change, so a missing glow can be told
+        // apart from a cue that was never asked for.
+        static uint32_t s_LastReloadHintMask = ~0u;
+        static int s_LastReloadHintWeapon = -1;
+        if (reloadHintMask != s_LastReloadHintMask || activeWeaponIdInt != s_LastReloadHintWeapon)
+        {
+            s_LastReloadHintMask = reloadHintMask;
+            s_LastReloadHintWeapon = activeWeaponIdInt;
+            Game::logMsg("[VR][ReloadCue] mask=0x%X weaponId=%d clip=%d chamberEmpty=%d holdingSpare=%d pumpBlocks=%d waitingForFresh=%d boltGrab=%d",
+                reloadHintMask, activeWeaponIdInt, activeClip, hint.chamberEmpty ? 1 : 0, hint.holdingSpare ? 1 : 0,
+                hint.manualPumpBlocksFire ? 1 : 0, hint.waitingForFresh ? 1 : 0, hint.waitingForBoltGrab ? 1 : 0);
+        }
     }
     const bool supportLeft = MagazineReloadSupportIsLeft();
     const Vector supportPosition = supportLeft ? m_LeftControllerPosAbs : m_RightControllerPosAbs;
@@ -11979,6 +11991,9 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     s.hasActiveWeapon = active != nullptr;
     s.handsStowed = m_ManualInventoryEmptyHandsActive.load(std::memory_order_acquire) ||
         (activeTag != 0u && ChestSlingHolds(activeTag));
+    // 2.0.15 (s15 F12): a carried prop (gascan, propane, oxygen, cola, gnome)
+    // has no inventory class and stamps no viewmodel: not a stuck gate.
+    s.carryingProp = active && !l4d2vr_holster::WeaponClassForId(static_cast<int>(active->GetWeaponID()));
     const uint64_t drawnAt = m_ViewmodelDrawnAtMs.load(std::memory_order_acquire);
     // Never stamped yet (this draw path not seen): unknown, never "stuck".
     s.msSinceViewmodelDrawn = drawnAt == 0u || now < drawnAt ? 0u : now - drawnAt;
@@ -11988,6 +12003,11 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     s.reloadWaitsForServer = m_MagazineInteractionState == MagazineInteractionManualState::WaitingForServerShell ||
         m_MagazineInteractionState == MagazineInteractionManualState::WaitingForServerMagazine ||
         m_MagazineInteractionState == MagazineInteractionManualState::WaitingForServerPistolCycle;
+    // 2.0.15: a draw whose item is gone from its slot (replaced by a pickup,
+    // used up) can never land: forget it, it is no refusal.
+    if (m_DrawRequestSlot >= 0 && player && m_DrawRequestSlot < 5 &&
+        reinterpret_cast<uintptr_t>(player->Weapon_GetSlot(m_DrawRequestSlot)) != m_DrawRequestTag)
+        m_DrawRequestSlot = -1;
     s.drawPending = m_DrawRequestSlot >= 0 && m_DrawRequestAtMs != 0u;
     s.msSinceDrawRequest = s.drawPending && now >= m_DrawRequestAtMs ? now - m_DrawRequestAtMs : 0u;
     s.drawArrived = s.drawPending && m_DrawRequestTag != 0u && activeTag == m_DrawRequestTag;
@@ -11999,8 +12019,15 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     // the player is never left holding a gun the game will not let them use.
     // 2.0.13: classic sends no automatic weapon switches (the game's own
     // out-of-ammo behaviour applies).
-    if (player && active && s.alive && !s.incapacitated && !s.ledge && !s.controlledBySI && !s.mounted && !s.useAction &&
-        !ClassicGameplayActive() && reinterpret_cast<uintptr_t>(player->Weapon_GetSlot(0)) == activeTag)
+    // 2.0.15 (s15 F13): a gun the player has put away is not switched, and the
+    // 0.4 s grace starts again for every gun that runs dry (the stamp is
+    // cleared whenever the active item is not a held primary).
+    const bool heldPrimary = player && active && s.alive && !s.incapacitated && !s.ledge && !s.controlledBySI &&
+        !s.mounted && !s.useAction && !s.handsStowed && !ClassicGameplayActive() &&
+        reinterpret_cast<uintptr_t>(player->Weapon_GetSlot(0)) == activeTag;
+    if (!heldPrimary)
+        m_EmptyPrimarySinceMs = 0u;
+    if (heldPrimary)
     {
         int clip = -1, reserve = -1, ammoType = -1;
         MagazineInteractionTryReadValue(active, kClip1Offset, clip);
@@ -12039,14 +12066,62 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
             if ((r.cleared & bit) != 0u)
                 Game::logMsg("[VR][Watchdog] %s recovered", wd::Name(bit));
     if (!r.recover) return;
-    // 2.0.13: the recoveries below deploy weapons by command; classic never
-    // automates inputs (and has no stowed or held-item states to get stuck in).
-    if (ClassicGameplayActive()) return;
-
     auto weaponClass = [&](C_WeaponCSBase* weapon) -> const char*
     {
         return weapon ? l4d2vr_holster::WeaponClassForId(static_cast<int>(weapon->GetWeaponID())) : nullptr;
     };
+    if ((r.recover & wd::kDrawRefused) != 0u)
+    {
+        // G4 / 2.0.15 (s15 F3): the game refused the draw (an empty gun cannot
+        // be deployed): say so in Physical and Classic, tick twice on the hand
+        // that squeezed and drop the pending draw state.
+        C_WeaponCSBase* const requested = player && m_DrawRequestSlot >= 0
+            ? static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(m_DrawRequestSlot)) : nullptr;
+        int clip = -1, reserve = -1, ammoType = -1;
+        if (requested)
+        {
+            if (!MagazineInteractionTryReadValue(requested, kClip1Offset, clip))
+                clip = -1;
+            if (MagazineInteractionTryReadValue(requested, kPrimaryAmmoTypeOffset, ammoType) && ammoType >= 0 && ammoType < 32 &&
+                !MagazineInteractionTryReadValue(player, kAmmoArrayOffset + ammoType * static_cast<int>(sizeof(int)), reserve))
+                reserve = -1;
+        }
+        const int requestedId = requested ? static_cast<int>(requested->GetWeaponID()) : 0;
+        const bool infiniteAmmo = m_Game->GetConVarIntDirect("sv_infinite_ammo", -1) > 0;
+        const bool outOfAmmo = l4d2vr_reload_rules::DrawRefusedOutOfAmmo(requestedId, clip, reserve, infiniteAmmo);
+        TriggerPhysicalHandHapticPulse(IsGameplayHandLeftPhysical(m_DrawRequestLeft), 0.03f, 60.0f, 0.5f, 2);
+        Game::logMsg("[VR][Watchdog] draw refused: slot%d %s was not deployed by the game within %llu ms (clip %d reserve %d%s)",
+            m_DrawRequestSlot + 1, weaponClass(requested) ? weaponClass(requested) : "(empty slot)",
+            static_cast<unsigned long long>(wd::kDrawRefusedMs), clip, reserve, outOfAmmo ? ": out of ammo" : "");
+        if (outOfAmmo)
+            ShowHudNotice(std::string(l4d2vr_reload_rules::WeaponDisplayName(requestedId)) + " is out of ammo");
+        m_HolsterDrawRefusedCount.fetch_add(1u, std::memory_order_acq_rel);
+        // 2.0.15 (s15 F14): a later game switch is the game's own again.
+        m_ItemOwners.CancelModSelected();
+        // An empty long gun cannot be deployed: give the player the secondary
+        // instead, but only into empty hands (2.0.15, s15 F16: never replace
+        // an item a hand holds, never drop a carried prop).
+        const bool handsEmpty = !active || s.handsStowed;
+        if (outOfAmmo && m_DrawRequestSlot == 0 && player && handsEmpty && !ClassicGameplayActive())
+        {
+            C_WeaponCSBase* const secondary = static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1));
+            const char* const cls = weaponClass(secondary);
+            if (cls && reinterpret_cast<uintptr_t>(secondary) != activeTag)
+            {
+                char command[64];
+                std::snprintf(command, sizeof(command), "use %s", cls);
+                m_Game->ClientCmd_Unrestricted(command);
+                Game::logMsg("[VR][Watchdog] empty long gun refused: drew the secondary %s instead", cls);
+            }
+        }
+        m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);
+        m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
+        m_DrawRequestSlot = -1;
+    }
+    // 2.0.13: the recoveries below deploy weapons by command; classic never
+    // automates inputs (and has no stowed or held-item states to get stuck in).
+    if (ClassicGameplayActive()) return;
+
     if ((r.recover & wd::kNoActiveWeapon) != 0u && player)
     {
         unsigned occupied = 0u;
@@ -12085,9 +12160,9 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
             m_Game->ClientCmd_Unrestricted(command);
         }
         Game::logMsg("[VR][Watchdog] stuck gate: no viewmodel (hands) drawn for %.1f s with weaponId=%d held "
-            "(stowed=%d controlReady=%d gate 0x%X): deployed it again",
+            "(stowed=%d controlReady=%d gate 0x%X): %s",
             static_cast<double>(s.msSinceViewmodelDrawn) / 1000.0, static_cast<int>(active->GetWeaponID()),
-            s.handsStowed ? 1 : 0, s.controlReady ? 1 : 0, gateBits);
+            s.handsStowed ? 1 : 0, s.controlReady ? 1 : 0, gateBits, cls ? "deployed it again" : "logged only");
     }
     if ((r.recover & wd::kInputGate) != 0u)
     {
@@ -12115,42 +12190,6 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
         ResetMagazineInteractionSession();
         m_MagazineInteractionSuppressLeftInputUntilRelease = false;
         m_ControlWatchdog.RestartReloadClock(now);
-    }
-    if ((r.recover & wd::kDrawRefused) != 0u)
-    {
-        // G4: the game refused the draw (an empty gun cannot be deployed):
-        // say so, tick twice and drop the pending draw state.
-        C_WeaponCSBase* const requested = player && m_DrawRequestSlot >= 0
-            ? static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(m_DrawRequestSlot)) : nullptr;
-        int clip = -1, reserve = -1, ammoType = -1;
-        if (requested)
-        {
-            MagazineInteractionTryReadValue(requested, kClip1Offset, clip);
-            if (MagazineInteractionTryReadValue(requested, kPrimaryAmmoTypeOffset, ammoType) && ammoType >= 0 && ammoType < 32)
-                MagazineInteractionTryReadValue(player, kAmmoArrayOffset + ammoType * static_cast<int>(sizeof(int)), reserve);
-        }
-        TriggerPhysicalHandHapticPulse(IsGameplayHandLeftPhysical(m_DrawRequestLeft), 0.03f, 60.0f, 0.5f, 2);
-        TriggerPhysicalHandHapticPulse(IsGameplayHandLeftPhysical(m_DrawRequestLeft), 0.03f, 60.0f, 0.5f, 2);
-        Game::logMsg("[VR][Watchdog] draw refused: slot%d %s was not deployed by the game within %llu ms (clip %d reserve %d%s)",
-            m_DrawRequestSlot + 1, weaponClass(requested) ? weaponClass(requested) : "(empty slot)",
-            static_cast<unsigned long long>(wd::kDrawRefusedMs), clip, reserve,
-            clip == 0 && reserve == 0 ? ": no ammo" : "");
-        // An empty long gun cannot be deployed: give the player the secondary instead.
-        if (clip == 0 && reserve == 0 && m_DrawRequestSlot == 0 && player && !ClassicGameplayActive())
-        {
-            C_WeaponCSBase* const secondary = static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1));
-            const char* const cls = weaponClass(secondary);
-            if (cls && reinterpret_cast<uintptr_t>(secondary) != activeTag)
-            {
-                char command[64];
-                std::snprintf(command, sizeof(command), "use %s", cls);
-                m_Game->ClientCmd_Unrestricted(command);
-                Game::logMsg("[VR][Watchdog] empty long gun refused: drew the secondary %s instead", cls);
-            }
-        }
-        m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);
-        m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
-        m_DrawRequestSlot = -1;
     }
 }
 
@@ -12198,8 +12237,8 @@ void VR::BuildDebugInteractionVolumes(std::vector<l4d2vr_debug_volumes::Line<Vec
     {
         b.Sphere(Kind::HandSphere, State::Idle, hands[i], l4d2vr_grab::kHandSphereRadiusMeters * s, 16);
         b.Cross(Kind::HandSphere, State::Idle, hands[i], 0.012f * s);
-        // World grip pickup volume (GripReleaseDropEnabled): a cube of the same size.
-        if (m_GripReleaseDropEnabled)
+        // World grip pickup volume (HandContactPickupEnabled): a cube of the same size.
+        if (HandContactPickupActive())
         {
             const float e = l4d2vr_grab::kHandSphereRadiusMeters * s;
             b.Box(Kind::Pickup, State::Idle, hands[i], Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1),
@@ -12277,7 +12316,7 @@ void VR::BuildDebugInteractionVolumes(std::vector<l4d2vr_debug_volumes::Line<Vec
                 pose.axisZ, c - h - m, c + h + m);
         }
         // Magazine / shell pouch reach.
-        const Vector pouch = l4d2vr_holster::RootToWorld(frame, layout.magPouch);
+        const Vector pouch = l4d2vr_holster::RootToWorld(frame, l4d2vr_holster::PouchLocal(layout));
         const bool atPouch = (hands[0] - pouch).Length() <= layout.magPouchReachMeters * s ||
             (hands[1] - pouch).Length() <= layout.magPouchReachMeters * s;
         b.Sphere(Kind::Pouch, atPouch ? State::Inside : State::Idle, pouch, layout.magPouchReachMeters * s, 16);

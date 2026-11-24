@@ -12003,6 +12003,11 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     s.reloadWaitsForServer = m_MagazineInteractionState == MagazineInteractionManualState::WaitingForServerShell ||
         m_MagazineInteractionState == MagazineInteractionManualState::WaitingForServerMagazine ||
         m_MagazineInteractionState == MagazineInteractionManualState::WaitingForServerPistolCycle;
+    // 2.0.15: a draw whose item is gone from its slot (replaced by a pickup,
+    // used up) can never land: forget it, it is no refusal.
+    if (m_DrawRequestSlot >= 0 && player && m_DrawRequestSlot < 5 &&
+        reinterpret_cast<uintptr_t>(player->Weapon_GetSlot(m_DrawRequestSlot)) != m_DrawRequestTag)
+        m_DrawRequestSlot = -1;
     s.drawPending = m_DrawRequestSlot >= 0 && m_DrawRequestAtMs != 0u;
     s.msSinceDrawRequest = s.drawPending && now >= m_DrawRequestAtMs ? now - m_DrawRequestAtMs : 0u;
     s.drawArrived = s.drawPending && m_DrawRequestTag != 0u && activeTag == m_DrawRequestTag;

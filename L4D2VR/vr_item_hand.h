@@ -236,6 +236,21 @@ namespace l4d2vr_item_hand
             if (m_Last.target == target)
                 m_Last.active = false;
         }
+        // A draw whose item is no longer carried (replaced by a pickup, used
+        // up, thrown) can never land: it is dropped, not reported as refused.
+        void Retain(const std::uintptr_t* carried, int count)
+        {
+            for (Entry& e : m_Entries)
+            {
+                if (!e.active)
+                    continue;
+                bool found = false;
+                for (int i = 0; i < count && !found; ++i)
+                    found = carried[i] == e.target;
+                if (!found)
+                    e.active = false;
+            }
+        }
         bool Active() const
         {
             for (const Entry& e : m_Entries)

@@ -231,6 +231,12 @@ static void TestFreeDrawLandsBeforeHandsChange()
     draw.Cancel();
     CHECK(!draw.Active() && draw.Slot() == -1 && draw.Update(40u, 6050u) == FreeDraw::Result::None);
     CHECK(!draw.Start(-1, true, 20u, 7000u) && !draw.Start(0, true, 0u, 7000u));
+    // A draw whose item is no longer carried (replaced by a pickup) is
+    // dropped, never reported as refused.
+    CHECK(draw.Start(0, true, 20u, 8000u));
+    const std::uintptr_t carried[5] = { 50u, 10u, 0u, 0u, 0u };
+    draw.Retain(carried, 5);
+    CHECK(!draw.Active() && draw.Update(10u, 8000u + FreeDraw::kTimeoutMs) == FreeDraw::Result::None);
 
     // The landed draw adopts the squeeze: the new item hand holds the item
     // (toggle grip held, no fresh press that could put it straight back).

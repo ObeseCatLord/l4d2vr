@@ -384,6 +384,9 @@ namespace sim
             const int slot = game.SlotOfTag(activeTag);
             const bool inControl = game.alive && !m_ItemHandCachedObserver && !game.Down() && !game.pinned;
             {
+                std::uintptr_t carried[Game::kSlots] = {};
+                for (int i = 0; i < Game::kSlots; ++i) carried[i] = game.Weapon_GetSlot(i);
+                m_FreeHandDraw.Retain(carried, Game::kSlots);
                 const ih::FreeDraw::Result result = m_FreeHandDraw.Update(inControl ? activeTag : 0u, nowMs);
                 const ih::FreeDraw::Entry& entry = m_FreeHandDraw.Last();
                 if (result == ih::FreeDraw::Result::Landed)
@@ -392,13 +395,19 @@ namespace sim
                     RequestItemHand(entry.physicalLeft, ih::Reason::FreeHandDraw);
                     m_ItemOwners.Note(entry.slot, entry.physicalLeft, entry.target);
                     m_HolsterGrab.Reset();
-                    Log("[VR][Holster] free-hand draw of slot%d landed: it goes to the %s hand", entry.slot + 1,
+                    Log("[VR][Holster] draw of slot%d landed: it goes to the %s hand", entry.slot + 1,
                         entry.physicalLeft ? "left" : "right");
                 }
                 else if (result == ih::FreeDraw::Result::Refused)
                 {
                     m_ItemOwners.CancelModSelected();
-                    Log("[VR][Holster] free-hand draw of slot%d did not land within %d ms (active slot%d): nothing moved",
+                    const bool handsEmpty = activeTag == 0u || m_ChestSlungWeapon == activeTag;
+                    if (handsEmpty && entry.physicalLeft == ItemHandIsPhysicalLeft() && m_GripToggle.Held())
+                    {
+                        m_GripToggle.Adopt(m_WeaponGripPhysicalDown, false);
+                        m_HolsterGrab.Reset();
+                    }
+                    Log("[VR][Holster] draw of slot%d did not land within %d ms (active slot%d): nothing moved",
                         entry.slot + 1, static_cast<int>(ih::FreeDraw::kTimeoutMs), slot + 1);
                 }
             }
@@ -969,6 +978,7 @@ namespace sim
                     m_DrawRequestLeft = false;
                     ++m_BodyGripSelectionSerial;
                     ++m_GripDrawSerial;
+                    if (cfg.fix15) m_FreeHandDraw.Start(grab.selectSlot, ItemHandIsPhysicalLeft(), game.Weapon_GetSlot(grab.selectSlot), nowMs);
                     SelectInventorySlot(game, grab.selectSlot, nowMs, false);
                     watchDraw(grab.selectSlot, IsGameplayHandLeftPhysical(false));
                     Log("[VR][Holster] grip draw slot=%d", grab.selectSlot + 1);
@@ -1072,6 +1082,8 @@ namespace sim
             s.msSinceViewmodelDrawn = m_ViewmodelDrawnAtMs == 0u || now < m_ViewmodelDrawnAtMs ? 0u : now - m_ViewmodelDrawnAtMs;
             s.gateBits = 0u;
             s.controlReady = true;
+            if (cfg.fix15 && m_DrawRequestSlot >= 0 && game.Weapon_GetSlot(m_DrawRequestSlot) != m_DrawRequestTag)
+                m_DrawRequestSlot = -1;   // 2.0.15: the item is gone: no refusal
             s.drawPending = m_DrawRequestSlot >= 0 && m_DrawRequestAtMs != 0u;
             s.msSinceDrawRequest = s.drawPending && now >= m_DrawRequestAtMs ? now - m_DrawRequestAtMs : 0u;
             s.drawArrived = s.drawPending && m_DrawRequestTag != 0u && activeTag == m_DrawRequestTag;

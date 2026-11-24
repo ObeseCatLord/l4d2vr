@@ -2122,6 +2122,12 @@ void VR::ProcessInput()
                 }
                 m_BodyGripSelectionSerial.fetch_add(1u, std::memory_order_release);
                 m_GripDrawSerial.fetch_add(1u, std::memory_order_release);
+                // 2.0.15: every draw lands in the hand that squeezed for it, and
+                // the latest squeeze for an item wins (both hands within a
+                // round trip, a take-back by the other hand meanwhile).
+                if (localPlayer)
+                    m_FreeHandDraw.Start(grab.selectSlot, ItemHandIsPhysicalLeft(),
+                        reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(grab.selectSlot)), GetTickCount64());
                 selectInventorySlot(grab.selectSlot);
                 Game::logMsg("[VR][Holster] grip draw slot=%d", grab.selectSlot + 1);
             }

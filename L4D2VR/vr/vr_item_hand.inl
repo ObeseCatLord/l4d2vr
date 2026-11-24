@@ -155,6 +155,10 @@ void VR::UpdateItemHandFollowsGame()
         !m_RenderPlayerIncap.load(std::memory_order_relaxed) &&
         !m_RenderPlayerControlledBySI.load(std::memory_order_relaxed);
     {
+        uintptr_t carried[l4d2vr_item_hand::OwnerHands::kSlots] = {};
+        for (int i = 0; localPlayer && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
+            carried[i] = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(i));
+        m_FreeHandDraw.Retain(carried, l4d2vr_item_hand::OwnerHands::kSlots);
         const l4d2vr_item_hand::FreeDraw::Result result = m_FreeHandDraw.Update(inControl ? activeTag : 0u, nowMs);
         const l4d2vr_item_hand::FreeDraw::Entry& entry = m_FreeHandDraw.Last();
         if (result == l4d2vr_item_hand::FreeDraw::Result::Landed)
@@ -166,14 +170,23 @@ void VR::UpdateItemHandFollowsGame()
             RequestItemHand(entry.physicalLeft, l4d2vr_item_hand::Reason::FreeHandDraw);
             m_ItemOwners.Note(entry.slot, entry.physicalLeft, entry.target);
             m_HolsterGrab.Reset();
-            Game::logMsg("[VR][Holster] free-hand draw of slot%d landed: it goes to the %s hand",
+            Game::logMsg("[VR][Holster] draw of slot%d landed: it goes to the %s hand",
                 entry.slot + 1, entry.physicalLeft ? "left" : "right");
         }
         else if (result == l4d2vr_item_hand::FreeDraw::Result::Refused)
         {
             // A refused draw moved nothing (the watchdog reports and buzzes).
             m_ItemOwners.CancelModSelected();
-            Game::logMsg("[VR][Holster] free-hand draw of slot%d did not land within %llu ms (active slot%d): nothing moved",
+            // The toggle grip counted the squeeze as a take: with nothing in
+            // the hands it must not stay "held" (its next squeeze would only
+            // let go of nothing).
+            const bool handsEmpty = activeTag == 0u || m_ChestSlungWeapon.load(std::memory_order_acquire) == activeTag;
+            if (handsEmpty && entry.physicalLeft == ItemHandIsPhysicalLeft() && m_GripToggle.Held())
+            {
+                m_GripToggle.Adopt(m_WeaponGripPhysicalDown, false);
+                m_HolsterGrab.Reset();
+            }
+            Game::logMsg("[VR][Holster] draw of slot%d did not land within %llu ms (active slot%d): nothing moved",
                 entry.slot + 1, static_cast<unsigned long long>(l4d2vr_item_hand::FreeDraw::kTimeoutMs), slot + 1);
         }
     }

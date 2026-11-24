@@ -4469,8 +4469,24 @@ public:
 	std::atomic<int> m_MuzzleInWallWeaponId{ 0 };
 	l4d2vr_pavlov_feel::WallPulseTimer m_MuzzleWallPulse;
 	std::atomic<uint32_t> m_MuzzleWallBlockedShots{ 0u };
+	// 2.0.15 (audit s15 F9): akimbo / a left-held pistol is tested per gun (each
+	// hand's own muzzle); the dual trigger router drops only that gun's shot.
+	// m_MuzzleInWall is then the right gun's state and the whole-command block
+	// (MuzzleWallBlocksFire) does not apply.
+	std::atomic<bool> m_MuzzleInWallLeft{ false };
+	std::atomic<bool> m_MuzzleWallPerHand{ false };
+	l4d2vr_pavlov_feel::WallPulseTimer m_MuzzleWallPulseLeft;
 	void UpdateMuzzleWallBlock(C_BasePlayer* localPlayer);
-	bool MuzzleWallBlocksFire() const { return m_MuzzleInWall.load(std::memory_order_acquire); }
+	bool MuzzleWallBlocksFire() const
+	{
+		return m_MuzzleInWall.load(std::memory_order_acquire) && !m_MuzzleWallPerHand.load(std::memory_order_acquire);
+	}
+	// gameplayLeft: the free hand's pistol (akimbo or left-held).
+	bool MuzzleWallBlocksHand(bool gameplayLeft) const
+	{
+		return gameplayLeft ? m_MuzzleInWallLeft.load(std::memory_order_acquire)
+			: m_MuzzleInWall.load(std::memory_order_acquire);
+	}
 	void PlayMuzzleWallDryClick();
 	bool m_AimLineHitsFriendly = false;           // updated from a ray trace (aim ray)
 	// Extra radius (meters) for the friendly-fire aim guard trace.

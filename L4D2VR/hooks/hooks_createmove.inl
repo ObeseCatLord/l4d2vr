@@ -1828,6 +1828,23 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
         // IncapReload) the per-hand magazine counts are not kept: the clip decides.
         if (m_Game->GetConVarIntDirect("sv_infinite_ammo", -1) == 0 && !m_VR->IncapBlocksPhysicalReload())
             firingMask &= l4d2vr_pistol_prediction::FiringMask(handAmmo);
+        // 2.0.15 (audit s15 F9, Physical): a pistol whose own muzzle is in a
+        // wall does not fire (its trigger gives the dry click); the other
+        // hand's pistol still does.
+        {
+            static uint32_t s_prevMuzzleWallTriggers = 0u;
+            if (m_VR->PhysicalGameplayActive())
+            {
+                const bool rightWall = m_VR->MuzzleWallBlocksHand(false);
+                const bool leftWall = m_VR->MuzzleWallBlocksHand(true);
+                const uint32_t pressed = triggers & ~s_prevMuzzleWallTriggers;
+                if ((rightWall && (firingMask & 1u) != 0u && (pressed & 2u) != 0u) ||
+                    (leftWall && (firingMask & 2u) != 0u && (pressed & 8u) != 0u))
+                    m_VR->PlayMuzzleWallDryClick();
+                firingMask = l4d2vr_pavlov_feel::MuzzleWallFiringMask(firingMask, rightWall, leftWall);
+            }
+            s_prevMuzzleWallTriggers = triggers;
+        }
         dualShotHand = s_dualPistolTriggers.Update(eligible,
             (firingMask & 1u) != 0u && (triggers & 2u) != 0u,
             (firingMask & 2u) != 0u && (triggers & 8u) != 0u, clip);

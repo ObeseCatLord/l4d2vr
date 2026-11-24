@@ -16,7 +16,7 @@
 //      set found equals the manifest, fails on a NEW violation, and says which
 //      known ones no longer happen (fixed: remove them from the manifest).
 //
-// Usage: vr_ownership_composed_tests [--full] [--pairs N] [--singles N] [--report] [--trace ID] [--script ...]
+// Usage: vr_ownership_composed_tests [--full] [--only TEXT] [--pairs N] [--singles N] [--report] [--trace ID] [--script ...]
 //   default   the ctest configuration: 3 setups x 2 variants, pairs of events to 1 burst, single events to depth 3
 //   --full    every configuration, pairs to 2 bursts (4 events), single events to depth 5 (minutes)
 //   --report  print every violation with its minimal sequence (markdown)
@@ -901,8 +901,10 @@ int main(int argc, char** argv)
     int pairDepth = 1, singleDepth = 3;
     bool full = false, report = false;
     const char* trace = nullptr;
+    const char* only = nullptr;      // --only <text>: run the setups whose name contains it (implies --full's list)
     for (int i = 1; i < argc; ++i)
     {
+        if (!std::strcmp(argv[i], "--only") && i + 1 < argc) { only = argv[++i]; full = true; continue; }
         if (!std::strcmp(argv[i], "--full")) { full = true; pairDepth = 2; singleDepth = 5; }
         else if (!std::strcmp(argv[i], "--report")) report = true;
         else if (!std::strcmp(argv[i], "--pairs") && i + 1 < argc) pairDepth = std::atoi(argv[++i]);
@@ -926,6 +928,7 @@ int main(int argc, char** argv)
             else if (!std::strcmp(argv[k], "--pavlov")) s.cfg.layout = l4d2vr_holster::LayoutKind::Pavlov;
             else if (!std::strcmp(argv[k], "--lefty")) s.cfg.leftHanded = true;
             else if (!std::strcmp(argv[k], "--fix")) s.cfg.fix15 = true;
+            else if (!std::strcmp(argv[k], "--hold")) s.cfg.holdGrip = true;
             else if (!std::strcmp(argv[k], "--pistol-only")) s.loadout = 0;
             else if (!std::strcmp(argv[k], "--no-dry-switch")) s.rules.gameSwitchesOnDry = false;
         }
@@ -1014,6 +1017,14 @@ int main(int argc, char** argv)
             setups.push_back(Setup{ "physical, forefront, 157 ms, the game does not switch on dry", physical, noDrySwitch, 1 });
             setups.push_back(Setup{ "physical, forefront, 157 ms, pistol only", physical, mid, 0 });
             setups.push_back(Setup{ "classic, 157 ms", classic, mid, 1 });
+            if (only)
+            {
+                // Hold grips: the model follows them, but the oracle's plans
+                // (I7, I8) squeeze as for toggle grips. Exploratory only.
+                sim::Config hold{};
+                hold.holdGrip = true;
+                setups.push_back(Setup{ "physical, forefront, 157 ms, hold grips (GripToggle=false)", hold, mid, 1 });
+            }
         }
     }
 
@@ -1026,6 +1037,7 @@ int main(int argc, char** argv)
         const char* tag = variant == 0 ? " @2.0.14" : " @fix-a5e78cd";
         for (Setup s : setups)
         {
+            if (only && !std::strstr(s.name, only)) continue;
             s.cfg.fix15 = variant == 1;
             std::map<std::string, Found> local;
             // Two passes: timing-sensitive pairs to pairDepth bursts, then single

@@ -167,6 +167,8 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME vr_materials COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_vr_materials.py)
     add_test(NAME vr_config_defaults COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_config_defaults.py)
     add_test(NAME vr_config_code_defaults COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_config_code_defaults.py)
+    # Audit s15: the DLL glue mirrored by tests/ownership_sim/glue_model.h is unchanged.
+    add_test(NAME vr_ownership_glue_fingerprint COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_ownership_glue_fingerprint.py)
 endif()
 
 add_executable(vr_magazine_policy_tests vr_magazine_policy_tests.cpp)
@@ -1244,3 +1246,12 @@ if(MSVC)
     target_compile_options(vr_invariants_tests PRIVATE /W4 /WX)
 endif()
 add_test(NAME vr_invariants COMMAND vr_invariants_tests)
+# Audit s15: every occupied slot keeps a holster volume FindZone lets it win
+# (real geometry, every occupied mask, both layouts).
+add_executable(vr_holster_reachability_tests vr_holster_reachability_tests.cpp)
+target_compile_features(vr_holster_reachability_tests PRIVATE cxx_std_17)
+target_include_directories(vr_holster_reachability_tests SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../L4D2VR/sdk)
+if(MSVC)
+    target_compile_options(vr_holster_reachability_tests PRIVATE /W4 /WX)
+endif()
+add_test(NAME vr_holster_reachability COMMAND vr_holster_reachability_tests)

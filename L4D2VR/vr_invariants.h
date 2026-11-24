@@ -74,6 +74,7 @@ namespace l4d2vr_invariant
         bool slotDeployable[5] = { true, true, true, true, true };   // false: clip 0 and reserve 0 (the game refuses it)
         bool itemHandLeft = false;       // the physical hand that holds the active item
         std::uintptr_t stowedItem = 0u;  // the item marked stowed (empty hands), 0 none
+        bool toggleMode = true;          // GripToggle (false: hold grips, the item is let go on the release)
         bool toggleHeld = false;         // the toggle grip holds
         // The two physical hands (index 0 left, 1 right).
         bool gripDown[2] = { false, false };   // the physical squeeze
@@ -201,10 +202,12 @@ namespace l4d2vr_invariant
                 }
             }
 
-            // 5. The owner's squeeze at the held item's own holster puts it away.
+            // 5. The owner's squeeze at the held item's own holster puts it away
+            // (toggle grips: on the squeeze; hold grips: on letting go there).
             {
-                const bool pressed = s.gripDown[itemHand] && !m_PrevGrip[itemHand];
-                if (pressed && !s.classic && s.inOwnHolster && s.activeItem != 0u && !stowed && s.activeSlot >= 0 &&
+                const bool edge = s.toggleMode ? (s.gripDown[itemHand] && !m_PrevGrip[itemHand])
+                    : (!s.gripDown[itemHand] && m_PrevGrip[itemHand]);
+                if (edge && !s.classic && s.inOwnHolster && s.activeItem != 0u && !stowed && s.activeSlot >= 0 &&
                     m_FramesSinceActiveChange > kHandChangeFrames)
                 {
                     m_PutAway.pending = true;

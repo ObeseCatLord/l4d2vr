@@ -122,6 +122,7 @@ namespace sim
         bool classic = false;                   // GameplayMode classic (vr_gameplay_mode.inl:44-51 forces the flags off)
         hol::LayoutKind layout = hol::LayoutKind::Forefront;
         bool gripReleaseDropEnabled = false;    // config default (contact pickup by grip is off)
+        bool holdGrip = false;                  // GripToggle=false (Pavlov's hold mode)
     };
 
     // Physical inputs of one frame. Index 0 = physical left, 1 = physical right.
@@ -236,6 +237,7 @@ namespace sim
             m_LeftHanded = c.leftHanded;
             m_GripReleaseDropEnabled = c.gripReleaseDropEnabled;
             m_HolsterLayout = hol::MakeLayout(c.layout);
+            m_GripToggleEnabled = !c.holdGrip;
             if (c.classic)
             {
                 // vr_gameplay_mode.inl:33,44-51 (the classic overlay).
@@ -995,6 +997,7 @@ namespace sim
             const int itemHand = itemLeft ? 0 : 1;
             s.itemHandLeft = itemLeft;
             s.stowedItem = m_ChestSlungWeapon;
+            s.toggleMode = m_GripToggleEnabled;
             s.toggleHeld = m_GripToggleEnabled && m_GripToggle.Held();
             s.gripDown[itemHand] = m_WeaponGripPhysicalDown;
             s.gripDown[1 - itemHand] = in.grip[1 - itemHand];

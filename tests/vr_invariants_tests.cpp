@@ -191,6 +191,19 @@ static void TestPutAwayToggleStowDropClassic()
     r.Step();
     CHECK(r.Logged("drop-sent"));
 
+    // Hold grips: holding the squeeze inside the own holster is not a put-away;
+    // letting go there is.
+    Rig h;
+    h.s.toggleMode = false;
+    h.Run(500u);
+    h.s.inOwnHolster = true;
+    h.s.gripDown[1] = true;
+    h.Run(1500u);
+    CHECK(h.lines.empty());
+    h.s.gripDown[1] = false;
+    h.Run(500u);
+    CHECK(h.Logged("put-away-eaten"));
+
     // Classic with a physical state.
     Rig c;
     c.s.classic = true;

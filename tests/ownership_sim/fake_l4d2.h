@@ -99,7 +99,7 @@ namespace sim
     {
         static constexpr int kSlots = 5;
         static constexpr int kQueue = 8;
-        enum class Op : int { None, SwitchTag, PickupId, RemoveTag, AutoSwitch, DropActive };
+        enum class Op : int { None, SwitchTag, SwitchClass, PickupId, RemoveTag, AutoSwitch, DropActive };
         struct Pending
         {
             Op op = Op::None;
@@ -166,11 +166,25 @@ namespace sim
         }
 
         // ---- the mod's commands (R3) ----
+        // "use <class>": the server resolves the class when the command runs
+        // (an item replaced while the command was on its way is still found).
         void ClientCmdUse(int weaponId, std::uint64_t nowMs)
         {
             ++modCommands;
-            for (const Entity& e : slots)
-                if (e.tag != 0u && e.weaponId == weaponId) { Push(Op::SwitchTag, nowMs + Latency(), e.tag, 0, true); return; }
+            Push(Op::SwitchClass, nowMs + Latency(), 0u, weaponId, true);
+        }
+        // The entity a pending mod switch would deploy now (0: none pending).
+        std::uintptr_t PendingModSwitchTarget() const
+        {
+            for (const Pending& p : queue)
+            {
+                if (!p.fromMod) continue;
+                if (p.op == Op::SwitchTag) return p.tag;
+                if (p.op == Op::SwitchClass)
+                    for (const Entity& e : slots)
+                        if (e.tag != 0u && e.weaponId == p.weaponId) return e.tag;
+            }
+            return 0u;
         }
         void ClientCmdSlot(int slot, std::uint64_t nowMs)
         {
@@ -302,10 +316,20 @@ namespace sim
             switch (p.op)
             {
             case Op::SwitchTag:
-                if (p.tag == active) break;
-                if (CanDeploy(p.tag)) SetActive(p.tag);
-                else { ++refusedSwitches; lastRefusedTag = p.tag; }
+            case Op::SwitchClass:
+            {
+                std::uintptr_t tag = p.tag;
+                if (p.op == Op::SwitchClass)
+                {
+                    tag = 0u;
+                    for (const Entity& e : slots)
+                        if (e.tag != 0u && e.weaponId == p.weaponId) { tag = e.tag; break; }
+                }
+                if (tag == 0u || tag == active) break;
+                if (CanDeploy(tag)) SetActive(tag);
+                else { ++refusedSwitches; lastRefusedTag = tag; }
                 break;
+            }
             case Op::PickupId:
             {
                 if (!alive || incap || pinned || ledge) break;

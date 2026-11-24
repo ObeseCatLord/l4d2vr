@@ -103,7 +103,7 @@ namespace
     {
         bool havePrev = false;
         std::uintptr_t prevActive = 0u;
-        bool prevStowed = false, prevItemLeft = false;
+        bool prevStowed = false, prevItemLeft = false, prevFree = false;
         int framesSinceActiveChange = 1000;
         int framesSinceTake = 1000;           // since a hand took the stowed item back
         unsigned prevDropRequests = 0u, prevModDrops = 0u;
@@ -188,10 +188,9 @@ namespace
         w.now += stepMs;
         w.mod.log = w.log;
         const unsigned refusedBefore = w.mod.refusedLogs;
-        bool modSwitchInFlight = false;
-        for (const Game::Pending& p : w.game.queue)
-            if (p.op == Game::Op::SwitchTag && p.fromMod && w.game.CanDeploy(p.tag) && p.tag == w.mod.lastSelectTag)
-                modSwitchInFlight = true;
+        // A draw the mod asked for is still on its way and the game will do it.
+        const std::uintptr_t pendingTarget = w.game.PendingModSwitchTarget();
+        const bool modSwitchInFlight = pendingTarget != 0u && w.game.CanDeploy(pendingTarget);
         w.mod.Step(w.game, w.in, w.now);
         {
             std::vector<std::string>* const sinkLog = w.log;
@@ -207,7 +206,8 @@ namespace
         // from the body. Same entity, in a hand before and after, other hand.
         o.framesSinceActiveChange = (o.havePrev && active != o.prevActive) ? 0 : o.framesSinceActiveChange + 1;
         o.framesSinceTake = (o.havePrev && w.mod.unstows != o.prevUnstows) ? 0 : o.framesSinceTake + 1;
-        if (o.havePrev && active != 0u && active == o.prevActive && !stowed && !o.prevStowed &&
+        const bool free = PlayerFree(w);
+        if (o.havePrev && free && o.prevFree && active != 0u && active == o.prevActive && !stowed && !o.prevStowed &&
             itemLeft != o.prevItemLeft && w.mod.stows == o.prevStows && w.mod.unstows == o.prevUnstows)
         {
             if (o.framesSinceTake <= 2)
@@ -234,10 +234,14 @@ namespace
         // carrying out that very switch (latency, not a refusal).
         if (w.mod.refusedLogs != refusedBefore && modSwitchInFlight)
         {
-            o.refusedTag = w.mod.lastSelectTag;
+            o.refusedTag = pendingTarget;
             o.refusedAtMs = w.now;
         }
-        if (o.refusedTag != 0u && active == o.refusedTag)
+        if (o.refusedTag != 0u && !free)
+        {
+            o.refusedTag = 0u;   // incapacitated / pinned: the game takes over
+        }
+        else if (o.refusedTag != 0u && active == o.refusedTag)
         {
             std::snprintf(text, sizeof(text), "\"refused by the game\" was reported after 300 ms and the game deployed the item %d ms later "
                 "(round trip %d ms: a slow answer, not a refusal)", static_cast<int>(w.now - o.refusedAtMs), w.game.rules.latencyMs);
@@ -316,6 +320,7 @@ namespace
             }
         }
         o.havePrev = true;
+        o.prevFree = free;
         o.prevActive = active;
         o.prevStowed = stowed;
         o.prevItemLeft = itemLeft;
@@ -504,7 +509,10 @@ namespace
         // I9: the watchdog does not fight the player.
         if (m.unsolicitedWhileCarrying != 0u)
             Report(w, "I9-watchdog/command-while-carrying-a-prop",
-                "the watchdog sent a weapon command while a carried prop was held as designed");
+                "the watchdog sent a weapon command while a carried prop was held (the switch drops the prop)");
+        if (m.unsolicitedWhileHolding != 0u)
+            Report(w, "I9-watchdog/replaces-the-held-item",
+                "the watchdog sent a weapon command while a hand held another item: that item is replaced");
         if (m.unsolicitedCommands - w.oracle.unsolicitedAtBurst >= 2u)
         {
             std::snprintf(text, sizeof(text), "%u automatic weapon commands within one burst and its 3 s settle",

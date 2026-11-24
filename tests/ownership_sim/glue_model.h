@@ -225,6 +225,7 @@ namespace sim
         unsigned refusedLogs = 0u;          // "refused by the game" / watchdog "draw refused"
         unsigned unsolicitedCommands = 0u;  // switch commands no squeeze asked for (watchdog)
         unsigned unsolicitedWhileCarrying = 0u;
+        unsigned unsolicitedWhileHolding = 0u;   // ... while a hand held another usable item
         unsigned dropRequests = 0u;
         unsigned keptReleases = 0u;
         std::uintptr_t lastSelectTag = 0u;  // the item the last player draw asked for
@@ -1137,6 +1138,12 @@ namespace sim
         {
             ++unsolicitedCommands;
             if (game.CarriedPropActive()) ++unsolicitedWhileCarrying;
+            // An item in a hand that is not the dry primary itself.
+            const std::uintptr_t active = game.GetActiveWeapon();
+            const Entity* const e = game.Find(active);
+            const bool dryPrimary = e && game.SlotOfTag(active) == 0 && e->clip == 0 && e->reserve == 0;
+            if (active != 0u && !ChestSlingActive() && !dryPrimary && !game.CarriedPropActive())
+                ++unsolicitedWhileHolding;
         }
 
         // =====================================================================

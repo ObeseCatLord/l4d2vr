@@ -206,8 +206,8 @@ namespace
         // from the body. Same entity, in a hand before and after, other hand.
         o.framesSinceActiveChange = (o.havePrev && active != o.prevActive) ? 0 : o.framesSinceActiveChange + 1;
         o.framesSinceTake = (o.havePrev && w.mod.unstows != o.prevUnstows) ? 0 : o.framesSinceTake + 1;
-        const bool free = PlayerFree(w);
-        if (o.havePrev && free && o.prevFree && active != 0u && active == o.prevActive && !stowed && !o.prevStowed &&
+        const bool inControl = PlayerFree(w);
+        if (o.havePrev && inControl && o.prevFree && active != 0u && active == o.prevActive && !stowed && !o.prevStowed &&
             itemLeft != o.prevItemLeft && w.mod.stows == o.prevStows && w.mod.unstows == o.prevUnstows)
         {
             if (o.framesSinceTake <= 2)
@@ -237,7 +237,7 @@ namespace
             o.refusedTag = pendingTarget;
             o.refusedAtMs = w.now;
         }
-        if (o.refusedTag != 0u && !free)
+        if (o.refusedTag != 0u && !inControl)
         {
             o.refusedTag = 0u;   // incapacitated / pinned: the game takes over
         }
@@ -320,7 +320,7 @@ namespace
             }
         }
         o.havePrev = true;
-        o.prevFree = free;
+        o.prevFree = inControl;
         o.prevActive = active;
         o.prevStowed = stowed;
         o.prevItemLeft = itemLeft;
@@ -785,10 +785,10 @@ namespace
     }
 
     // ---------------------------------------------------------- calibration
-    std::vector<std::string> Filter(const std::vector<std::string>& log)
+    std::vector<std::string> Filter(const std::vector<std::string>& all)
     {
         std::vector<std::string> out;
-        for (const std::string& line : log)
+        for (const std::string& line : all)
             if (line.find("[VR][Holster] grip pressed") == 0 || line.find("[VR][Holster] free hand draws") == 0 ||
                 line.find("[VR][ItemHand]") == 0 || line.find("[VR][EmptyHands] owner squeeze") == 0 ||
                 line.find("[VR][GripDrop]") == 0 || line.find("[VR][Holster] grip draw") == 0)
@@ -832,8 +832,8 @@ namespace
         Apply(w, Event{ Ev::Pickup, 0, sim::kMagnum });
         Run(w, 3000u);
         Expect(w.game.ActiveWeaponId() == sim::kMagnum && w.mod.ItemPhys() == 1, "calibration: the picked-up magnum is the active item in the right hand");
-        std::vector<std::string> log;
-        w.log = &log;
+        std::vector<std::string> lines;
+        w.log = &lines;
         Apply(w, Event{ Ev::Tap, 0, static_cast<int>(Loc::Zone0) });
         Run(w, 1500u);
         const std::vector<std::string> want = {
@@ -845,7 +845,7 @@ namespace
             "[VR][ItemHand] draw cancelled: item now in the right hand (swapped=0)",
             "[VR][GripDrop] release: drop=0 owned=0 eligible=1 weaponId=32",
         };
-        Expect(SameLines(Filter(log), want, "s15 22:55:08 (magnum)"), "calibration: s15 22:55:08 sequence");
+        Expect(SameLines(Filter(lines), want, "s15 22:55:08 (magnum)"), "calibration: s15 22:55:08 sequence");
         Expect(w.game.ActiveWeaponId() == sim::kMagnum, "calibration: the game never switched");
     }
 
@@ -868,8 +868,8 @@ namespace
         Expect(!Stowed(w) && w.mod.m_GripToggle.Held(), "calibration: taken back, held by the toggle grip");
         w.in.loc[1] = Loc::Ready;
         Run(w, 2500u);
-        std::vector<std::string> log;
-        w.log = &log;
+        std::vector<std::string> lines;
+        w.log = &lines;
         Apply(w, Event{ Ev::Tap, 0, static_cast<int>(Loc::Zone0) });
         Run(w, 1500u);
         const std::vector<std::string> want = {
@@ -883,7 +883,7 @@ namespace
             "[VR][ItemHand] the free-hand draw did not happen: item back to the right hand",
             "[VR][ItemHand] draw cancelled: item now in the right hand (swapped=0)",
         };
-        Expect(SameLines(Filter(log), want, "s15 22:52:23 (chainsaw, grip-owned)"), "calibration: s15 22:52:23 sequence");
+        Expect(SameLines(Filter(lines), want, "s15 22:52:23 (chainsaw, grip-owned)"), "calibration: s15 22:52:23 sequence");
     }
 
     const char* const kKnownViolations[] = {
@@ -941,10 +941,10 @@ int main(int argc, char** argv)
             else if (!std::strcmp(argv[k], "--no-dry-switch")) s.rules.gameSwitchesOnDry = false;
         }
         World w = MakeWorld(s);
-        std::vector<std::string> log;
+        std::vector<std::string> lines;
         std::vector<Violation> violations;
         w.violations = &violations;
-        w.log = &log;
+        w.log = &lines;
         auto locOf = [](char c) { return c == 'r' ? Loc::Ready : c == 'a' ? Loc::ArmsLength : c == 'f' ? Loc::Foregrip : sim::ZoneLoc(c - '0'); };
         std::string script = argv[i + 1];
         size_t pos = 0u;
@@ -978,7 +978,7 @@ int main(int argc, char** argv)
             else { std::printf("unknown token %s\n", tok.c_str()); return 2; }
             if (isEvent)
             {
-                log.push_back("--- " + Describe(e));
+                lines.push_back("--- " + Describe(e));
                 Apply(w, e);
             }
             else
@@ -988,11 +988,11 @@ int main(int argc, char** argv)
                     tok.c_str(), sim::WeaponName(w.game.ActiveWeaponId()), w.game.ActiveSlot() + 1, Stowed(w) ? " STOWED" : "",
                     w.mod.ItemPhys() == 0 ? "left" : "right", w.mod.m_GripToggle.Held() ? 1 : 0, w.mod.s_weaponGripRelease.Owns() ? 1 : 0,
                     w.mod.s_pistolOwnership.Owns(l4d2vr_dual::Hand::Right) ? 1 : 0, w.mod.m_HolsterGrab.Holding() ? 1 : 0);
-                log.push_back(state);
+                lines.push_back(state);
             }
         }
         SettledChecks(w, false);
-        for (const std::string& line : log) std::printf("%s\n", line.c_str());
+        for (const std::string& line : lines) std::printf("%s\n", line.c_str());
         for (const Violation& v : violations) std::printf("VIOLATION %s: %s\n", v.id.c_str(), v.detail.c_str());
         return 0;
     }
@@ -1076,19 +1076,19 @@ int main(int argc, char** argv)
             if (it->second.setup != s.name) continue;
             s.cfg.fix15 = it->second.variant == 1;
             World w = MakeWorld(s);
-            std::vector<std::string> log;
+            std::vector<std::string> lines;
             std::vector<Violation> violations;
             w.violations = &violations;
             Settle(w, false);
-            w.log = &log;
+            w.log = &lines;
             for (const Step& step : it->second.path)
             {
-                log.push_back("--- " + Describe(step.event));
+                lines.push_back("--- " + Describe(step.event));
                 Apply(w, step.event);
                 if (step.gapMs > 0) Run(w, static_cast<std::uint64_t>(step.gapMs));
                 else Settle(w, false);
             }
-            for (const std::string& line : log) std::printf("%s\n", line.c_str());
+            for (const std::string& line : lines) std::printf("%s\n", line.c_str());
         }
         return 0;
     }

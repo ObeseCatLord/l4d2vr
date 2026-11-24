@@ -26030,6 +26030,20 @@ namespace
         return IsFiniteVector3(origin) && IsFiniteViewAngle(angles);
     }
 
+    // 2.0.15 (s15b #2): the pose of the hand's contact pickup command while it
+    // runs (dPistolPlayerRunCommand), else the newest decoded controller pose.
+    static bool TryBuildServerUsePose(void* player, Vector& origin, QAngle& angles)
+    {
+        if (player && Hooks::m_ServerCommandControllerAimOverride && Hooks::m_ServerCommandControllerAimReason == 8 &&
+            player == Hooks::m_ServerCommandControllerAimPlayer)
+        {
+            origin = Hooks::m_ServerCommandControllerAimOrigin;
+            angles = Hooks::m_ServerCommandControllerAimAngles;
+            return IsFiniteVector3(origin) && IsFiniteViewAngle(angles);
+        }
+        return TryBuildServerUseControllerPose(player, origin, angles);
+    }
+
     static bool TryGetServerControllerAimOverride(void* player, Vector& origin, QAngle& angles, int& reason)
     {
         if (!player)
@@ -26278,7 +26292,7 @@ namespace
     static void BeginPistolPickupAmmo(void* owner, PistolPickupAmmoContext& context)
     {
         if (!Hooks::m_VR || !Hooks::m_Game || !Hooks::m_VR->m_DualPistolsIndependentHandsEnabled ||
-            !Hooks::m_VR->HandContactPickupActive() || !ManualPistolLayoutIsVerified()) return;
+            !Hooks::m_VR->m_GripReleaseDropEnabled || !ManualPistolLayoutIsVerified()) return;   // 2.0.14 gate (s15b #1)
         int index = -1;
         l4d2vr_pistol::Hand pickup = l4d2vr_pistol::Hand::None;
         const bool executing = TryGetExecutingPistolPickup(owner, index, pickup);
@@ -26437,7 +26451,7 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
 
     Vector controllerOrigin;
     QAngle controllerAngles;
-    if (useAimActive && TryBuildServerUseControllerPose(ecx, controllerOrigin, controllerAngles))
+    if (useAimActive && TryBuildServerUsePose(ecx, controllerOrigin, controllerAngles))
     {
         static std::chrono::steady_clock::time_point s_lastPlayerUseLog{};
         const auto now = std::chrono::steady_clock::now();
@@ -26501,7 +26515,7 @@ Server_BaseEntity* Hooks::dFindUseEntity(void* ecx, void* edx, float radius, flo
 
     Vector controllerOrigin;
     QAngle controllerAngles;
-    if (useAimActive && TryBuildServerUseControllerPose(ecx, controllerOrigin, controllerAngles))
+    if (useAimActive && TryBuildServerUsePose(ecx, controllerOrigin, controllerAngles))
     {
         static std::chrono::steady_clock::time_point s_lastFindUseLog{};
         const auto now = std::chrono::steady_clock::now();
@@ -26585,7 +26599,9 @@ static C_BaseEntity* ObjectPullGetClientNativeHighlightTarget(
 
 static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* candidate, bool left)
 {
-    if (!game || !vr || !candidate || !vr->HandContactPickupActive())
+    // 2.0.15: the item hand's contact pickup follows HandContactPickupEnabled;
+    // the off hand's akimbo pistol pickup keeps the 2.0.14 gate (s15b #1).
+    if (!game || !vr || !candidate || !(left ? vr->m_GripReleaseDropEnabled : vr->HandContactPickupActive()))
         return false;
 #ifdef _MSC_VER
     __try
@@ -26662,7 +26678,8 @@ static bool TraceGripContact(IEngineTrace* engine, const Ray_t& ray, CTraceFilte
 static void RefreshGripPickupContact(VR* vr, Game* game, C_BasePlayer* player, bool left)
 {
     if (!vr || !game || !player || !game->m_EngineTrace || !vr->m_IsVREnabled ||
-        !vr->HandContactPickupActive() || !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
+        !(left ? vr->m_GripReleaseDropEnabled : vr->HandContactPickupActive()) ||
+        !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
         return;
     class ContactFilter final : public CTraceFilter
     {

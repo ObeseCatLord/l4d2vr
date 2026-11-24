@@ -227,7 +227,10 @@ CHANGES = [
     "2.0.15 (Physical): a refused free-hand draw of an empty long gun no longer swaps the item in your other hand (or a carried gascan) for the pistol; the empty-primary switch waits 0.4 s for every gun and leaves a gun you put away alone; carrying a gascan no longer trips the no-viewmodel watchdog.",
     "2.0.15 (Physical): a put-away squeeze near but not at the hip holster is felt (a short double tick in every layout), not only logged.",
     "2.0.15 (Physical): the muzzle wall block ignores a gun you put away, blocks akimbo pistols one at a time, and no longer blocks every shot when your head is inside a wall or prop.",
-    "2.0.15: always-on, log-only ownership checks ([VR][Invariant] lines) name a broken rule in the log (an item changing hands, an unanswered draw, a drop request).",
+    "2.0.15 (Physical): picking up an item with Use is the game's own pickup again: a magnum replaces the pistol and only a second pistol makes dual pistols (a pre-release gave dual pistols for a magnum).",
+    "2.0.15 (Physical, hosting a game): squeezing an item with the empty hand picks up the item at the hand, not the one your head is looking at.",
+    "2.0.15 (Physical, GripToggle=false): after drawing with the free hand, letting go near the body puts the item back in its holster again.",
+    "2.0.15: always-on, log-only ownership checks ([VR][Invariant] lines) name a broken rule in the log (an item changing hands, an unanswered draw, a drop request); the in-game self-test's own setup shortcuts are not reported.",
 ]
 
 

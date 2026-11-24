@@ -1,14 +1,14 @@
 {
-  "chest sling and empty hands": "9c4ca81e68ac730d42c8a8238abcc4a5759775c0c38c51b09baf6868d57d0323",
+  "chest sling and empty hands": "f6f89a930b3d6bc31074c67c062e3519dfb4551c30ffb51ddfe5af8b3776674c",
   "classic overrides of the ownership flags": "bec758c6e4ea73b91bc75142bfcc4d6cad15d24b949f6692e01937406b2ab2c2",
   "control watchdog and the empty-primary switch": "0882deaec2a71c1a385099d593a6aa58142d08900a9b3210cb9eb35663a3dc50",
-  "create move: grip pickup / release, drop policy, Use + trigger throw": "f1f61b366c61e87ece175a0f84e2c58e804119aa485117c10a0d4d1a5b93225a",
+  "create move: grip pickup / release, drop policy, Use + trigger throw": "021b027e7c93c2dd4ac157de15dcbd4558534e2eae77dc03c779d58385625915",
   "holster body items": "a2b3038be47dd606a063fa42609dc8288ce7e28508d8e0f363ab590fd0488733",
-  "item hand: request, commit, ready, grip transitions": "649110633e69117672b50833004e1c3c82a89c9a11f186b4f1295b596e9c369c",
+  "item hand: request, commit, ready, grip transitions": "5593b4dc712676e9bf2c1f70e3ab0756bdc743fb83f37c793497af0fd2b5b0d5",
   "its call before the tracking update (2.0.15)": "51220f1d08e53e716ae3ccb6b74fdbb38689d69ccb943e484bc272e5f245fb04",
-  "process input: the free hand at a holster": "7cfa49b35c7fab3a5bf70bd21f23ee8fb236716760b57b01a9998b6377725545",
+  "process input: the free hand at a holster": "8126f022bdc43770c0bc8f23fef49fa5775090db033deebfb66f28f95b2ddbd8",
   "process input: the item hand at the holsters": "384a908da04990bd7b5a4c341fef2c421f2d2a544f580b03169ad1ecbfc1dde7",
   "process input: toggle grip": "12ff7a2c95aa1b0f87d021958a958421f7871f11609ffd642d93075a0b0f8a66",
-  "the hand follows the game (2.0.15)": "7400e2377cf1227904eface9f2a3eb706a54ed2f1eb23dab36071cc20cc9c380",
-  "the invariant sampling": "acbdec3ab2dc10144ca396063b7ff2fce73d31ee69456c97f7423e1103d9f509"
+  "the hand follows the game (2.0.15)": "8a6e14fd86d44a421db549bcfd8ebbe34421c37b9e83ea771e757a97f4a4504f",
+  "the invariant sampling": "da55653ed0a0f52247cc0a7721279a14e7037bc0baed76482d0e35531bb55567"
 }

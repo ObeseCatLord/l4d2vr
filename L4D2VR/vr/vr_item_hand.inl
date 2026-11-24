@@ -10,7 +10,21 @@ void VR::RequestItemHand(bool physicalLeft, l4d2vr_item_hand::Reason reason)
     if (!m_AmbidextrousItemHands && reason != l4d2vr_item_hand::Reason::Reset)
         return;
     if (reason == l4d2vr_item_hand::Reason::SelfTest)
+    {
         m_ItemHandAdoptHeld = m_GripToggle.Held(); // the held state moves with the item
+        m_InvariantShortcuts.fetch_add(1u, std::memory_order_acq_rel);   // not a player action ([VR][Invariant])
+        // 2.0.15 (s15b #4): the scripted hand is the item's owner from now on,
+        // so a later game switch back to it lands in that hand.
+        if (m_Game && m_Game->m_EngineClient && m_Game->m_EngineClient->IsInGame())
+        {
+            C_BasePlayer* const player = reinterpret_cast<C_BasePlayer*>(
+                m_Game->GetClientEntity(m_Game->m_EngineClient->GetLocalPlayer()));
+            C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
+            for (int i = 0; active && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
+                if (player->Weapon_GetSlot(i) == active)
+                    m_ItemOwners.Note(i, physicalLeft, reinterpret_cast<uintptr_t>(active));
+        }
+    }
     // Only the draw the watch belongs to (or its own undo) keeps it running.
     if (reason != l4d2vr_item_hand::Reason::HolsterDraw)
         m_ItemHandDrawWatch.Cancel();
@@ -170,6 +184,9 @@ void VR::UpdateItemHandFollowsGame()
             RequestItemHand(entry.physicalLeft, l4d2vr_item_hand::Reason::FreeHandDraw);
             m_ItemOwners.Note(entry.slot, entry.physicalLeft, entry.target);
             m_HolsterGrab.Reset();
+            // 2.0.15 (s15b #3): the squeezing grip owns what it drew (hold grips:
+            // letting go near the body puts it away), as after a sling take.
+            m_DrawLandedSerial.fetch_add(1u, std::memory_order_acq_rel);
             Game::logMsg("[VR][Holster] draw of slot%d landed: it goes to the %s hand",
                 entry.slot + 1, entry.physicalLeft ? "left" : "right");
         }
@@ -289,6 +306,7 @@ void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const 
     s.stowCount = m_HolsterStowCount.load(std::memory_order_acquire);
     s.takeCount = m_HolsterUnstowCount.load(std::memory_order_acquire);
     s.dropSendCount = m_InvariantDropSends.load(std::memory_order_acquire);
+    s.shortcutCount = m_InvariantShortcuts.load(std::memory_order_acquire);
     m_OwnershipInvariants.Update(s, [](const char* line) { Game::logMsg("%s", line); });
 }
 
@@ -585,7 +603,13 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
             holdLeft(body::LeftReady(), QAngle(0.0f, 0.0f, 0.0f));
         }
         if (at(1, 1.2f)) { cmd("use weapon_rifle"); }
-        if (at(2, 2.4f)) { SelfTestReachLeft(body::RightHip(), SelfTestVec(60.0f, 0.0f, 0.0f), 0.8f); }
+        if (at(2, 2.4f))
+        {
+            // 2.0.15 (s15b #4): `use` sends the rifle to the hand that last held
+            // it (per-item owner memory); this step needs it in the right hand.
+            RequestItemHand(false, l4d2vr_item_hand::Reason::SelfTest);
+            SelfTestReachLeft(body::RightHip(), SelfTestVec(60.0f, 0.0f, 0.0f), 0.8f);
+        }
         if (at(3, 3.8f)) { button(m_ActionOffHandGrip, true); }
         if (at(4, 4.0f)) { button(m_ActionOffHandGrip, false); }
         if (at(5, 4.8f))
@@ -634,7 +658,11 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
         }
         if (at(1, 1.2f)) { cmd("use weapon_rifle"); }
         // The kit hangs on the off (left) half of the back.
-        if (at(2, 2.0f)) { SelfTestReachLeft(body::OverLeftShoulder(), SelfTestVec(-60.0f, 0.0f, 0.0f), 1.0f); }
+        if (at(2, 2.0f))
+        {
+            RequestItemHand(false, l4d2vr_item_hand::Reason::SelfTest);   // s15b #4: the rifle in the right hand
+            SelfTestReachLeft(body::OverLeftShoulder(), SelfTestVec(-60.0f, 0.0f, 0.0f), 1.0f);
+        }
         if (at(3, 3.4f)) { button(m_ActionOffHandGrip, true); }
         if (at(4, 3.6f)) { button(m_ActionOffHandGrip, false); }
         if (at(5, 4.4f))

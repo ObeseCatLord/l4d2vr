@@ -1250,14 +1250,15 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 			const bool weaponGripDown = (weaponGripInputState & 2u) != 0u;
             const uint32_t gripNowMs = static_cast<uint32_t>(GetTickCount64());
             const uint32_t probeLeftGrip = m_VR->m_PistolOffhandGripState.load(std::memory_order_acquire);
-            if (gripSession.gameplay && m_VR->HandContactPickupActive() &&
-                ((weaponGripActionActive && weaponGripDown) || (probeLeftGrip & 3u) == 3u))
-            {
-                if (weaponGripActionActive && weaponGripDown)
-                    RefreshGripPickupContact(m_VR, m_Game, localPlayerForAutoActions, false);
-                if ((probeLeftGrip & 3u) == 3u)
-                    RefreshGripPickupContact(m_VR, m_Game, localPlayerForAutoActions, true);
-            }
+            // 2.0.15 (s15b #1): only the item hand's contact pickup follows
+            // HandContactPickupEnabled. The off hand's pistol pickup (akimbo)
+            // and its server-side ammo merge keep the 2.0.14 gate
+            // (GripReleaseDropEnabled), so a Use pickup stays vanilla: a magnum
+            // replaces the pistol, a second pistol makes dual pistols.
+            if (gripSession.gameplay && m_VR->HandContactPickupActive() && weaponGripActionActive && weaponGripDown)
+                RefreshGripPickupContact(m_VR, m_Game, localPlayerForAutoActions, false);
+            if (gripSession.gameplay && m_VR->m_GripReleaseDropEnabled && (probeLeftGrip & 3u) == 3u)
+                RefreshGripPickupContact(m_VR, m_Game, localPlayerForAutoActions, true);
             const uint32_t pickupOffer = m_VR->m_GripPickupOfferTimeMs.load(std::memory_order_acquire);
             const uint32_t leftPickupOffer = m_VR->m_LeftPistolPickupOfferTimeMs.load(std::memory_order_acquire);
             const uint32_t gripDraw = m_VR->m_GripDrawSerial.load(std::memory_order_acquire);
@@ -1265,8 +1266,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             // (Pavlov style) even without the contact-pickup mode.
             const bool holsterGripHoldMode = m_VR->m_HolsterReleaseDropEnabled &&
                 m_VR->m_BodyGripInventoryEnabled && m_VR->m_HolsterPavlovLayoutEnabled;
-            const bool gripPickupEligible = gripSession.gameplay &&
-                (m_VR->HandContactPickupActive() || holsterGripHoldMode) &&
+            const bool gripPickupSession = gripSession.gameplay &&
                 l4d2vr_wire::SupportsPhysicalVersion(m_VR->m_ServerPhysicalInteractionVersion.load(std::memory_order_acquire)) &&
                 m_VR->m_IsVREnabled && m_VR->m_EncodeVRUsercmd && s_ServerUnderstandsVR &&
                 !m_VR->m_ForceNonVRServerMovement && !m_VR->m_SuppressPlayerInput &&
@@ -1274,6 +1274,9 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
                 !m_VR->m_RenderPlayerIncap.load(std::memory_order_relaxed) &&
                 !m_VR->m_RenderPlayerControlledBySI.load(std::memory_order_relaxed) &&
                 !IsLocalClientUsingMountedWeapon();
+            const bool gripPickupEligible = gripPickupSession && (m_VR->m_GripReleaseDropEnabled || holsterGripHoldMode);
+            // 2.0.15: the item hand's contact pickup (HandContactPickupEnabled).
+            const bool contactPickupEligible = gripPickupSession && (gripPickupEligible || m_VR->HandContactPickupActive());
             const bool pistolInventorySession = gripSession.liveInventory && !emptyHandsPlaceholderActive &&
                 inventoryItem && m_VR->m_DualPistolsIndependentHandsEnabled &&
                 activeWeaponId == static_cast<int>(C_WeaponCSBase::WeaponID::PISTOL);
@@ -1288,7 +1291,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             const bool leftPickupAllowed = s_leftGripReservation.AllowPickup(gripPickupEligible,
                 (leftGrip & 1u) != 0u, (leftGrip & 2u) != 0u, leftReserved,
                 l4d2vr_input::GripSample::Generation(leftGrip));
-            const bool rightPickupAllowed = s_rightGripReservation.AllowPickup(gripPickupEligible,
+            const bool rightPickupAllowed = s_rightGripReservation.AllowPickup(contactPickupEligible,
                 weaponGripActionActive, weaponGripDown, rightReserved,
                 l4d2vr_input::GripSample::Generation(weaponGripInputState));
             if (leftReserved) s_pistolOwnership.CancelPickup(l4d2vr_dual::Hand::Left);
@@ -1383,7 +1386,9 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             {
                 // A hand took the gun off the chest sling: its grip owns it.
                 static uint32_t s_chestSlingTakeSerial = 0u;
-                const uint32_t takeSerial = m_VR->m_ChestSlingTakeSerial.load(std::memory_order_acquire);
+                // 2.0.15 (s15b #3): a landed draw (the free hand's included) too.
+                const uint32_t takeSerial = m_VR->m_ChestSlingTakeSerial.load(std::memory_order_acquire) +
+                    m_VR->m_DrawLandedSerial.load(std::memory_order_acquire);
                 if (takeSerial != s_chestSlingTakeSerial)
                 {
                     s_chestSlingTakeSerial = takeSerial;

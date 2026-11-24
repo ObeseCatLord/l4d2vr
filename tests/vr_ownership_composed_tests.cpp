@@ -887,6 +887,61 @@ namespace
         Expect(SameLines(Filter(lines), want, "s15 22:52:23 (chainsaw, grip-owned)"), "calibration: s15 22:52:23 sequence");
     }
 
+    // s15b #3 (2.0.15): hold grips (GripToggle=false). After a free-hand draw the
+    // drawing grip owns the item, so letting go of it near the body puts it
+    // back on the hip (as after a sling take).
+    void CheckHoldGripFreeDraw()
+    {
+        World w{};
+        w.game.rules.latencyMs = 157;
+        sim::Config cfg{};
+        cfg.fix15 = true;
+        cfg.holdGrip = true;
+        w.mod.Configure(cfg);
+        w.game.Give(sim::kPistol, 15, -1);
+        w.game.Give(sim::kRifle, 30, 90);
+        Run(w, 500u);
+        // The left hand draws the rifle and puts it back on the sling (let go there).
+        Apply(w, Event{ Ev::Hold, 0, static_cast<int>(Loc::Zone0) });
+        Run(w, 2000u);
+        Apply(w, Event{ Ev::Release, 0, 0 });
+        Run(w, 1000u);
+        Expect(Stowed(w) && w.game.ActiveWeaponId() == sim::kRifle, "hold grips: the rifle is back on the sling");
+        // The right (now free) hand draws the pistol at the hip, carries it to
+        // the ready position and lets go near the body.
+        Apply(w, Event{ Ev::Hold, 1, static_cast<int>(Loc::Zone1) });
+        Run(w, 2000u);
+        Expect(w.game.ActiveWeaponId() == sim::kPistol && !Stowed(w) && w.mod.ItemPhys() == 1,
+            "hold grips: the free-hand draw lands the pistol in the right hand");
+        Expect(w.mod.s_pistolOwnership.Owns(l4d2vr_dual::Hand::Right) || w.mod.s_weaponGripRelease.Owns(),
+            "hold grips: the grip that drew the pistol owns it");
+        Apply(w, Event{ Ev::Hold, 1, static_cast<int>(Loc::Ready) });
+        Run(w, 800u);
+        Apply(w, Event{ Ev::Release, 1, 0 });
+        Run(w, 1500u);
+        Expect(Stowed(w) && w.game.ActiveWeaponId() == sim::kPistol,
+            "hold grips: letting go of the drawn pistol near the body puts it back on the hip");
+    }
+
+    // s15b #1 (2.0.15): a Use pickup of a magnum while the pistol is held
+    // replaces the pistol (vanilla); nothing of the mod's own pickup paths runs.
+    void CheckUsePickupIsVanilla()
+    {
+        World w{};
+        w.game.rules.latencyMs = 157;
+        sim::Config cfg{};
+        cfg.fix15 = true;
+        w.mod.Configure(cfg);
+        w.game.Give(sim::kPistol, 15, -1);
+        w.game.Give(sim::kRifle, 30, 90);
+        Run(w, 500u);
+        const unsigned before = w.mod.m_GripTogglePickupSerial;
+        Apply(w, Event{ Ev::Pickup, 0, sim::kMagnum });
+        Run(w, 2000u);
+        Expect(w.game.WeaponIdOf(w.game.Weapon_GetSlot(1)) == sim::kMagnum, "Use on a magnum: the magnum replaces the pistol");
+        Expect(w.mod.m_GripTogglePickupSerial == before, "Use on a magnum: no hand contact pickup was requested");
+    }
+
     const char* const kKnownViolations[] = {
 #include "ownership_sim/known_violations.inc"
     };
@@ -1000,6 +1055,8 @@ int main(int argc, char** argv)
 
     CalibrationMagnum();
     CalibrationChainsawOwned();
+    CheckHoldGripFreeDraw();
+    CheckUsePickupIsVanilla();
     if (g_failures)
     {
         std::printf("vr_ownership_composed_tests: calibration failed (%d of %d checks); nothing enumerated\n", g_failures, g_checks);

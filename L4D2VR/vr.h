@@ -1912,6 +1912,7 @@ public:
     std::atomic<uint32_t> m_HolsterStowCount{ 0u };      // items put away into an empty hand (self-tests)
     std::atomic<uint32_t> m_HolsterUnstowCount{ 0u };    // stowed items taken back by a hand
     std::atomic<uint32_t> m_ChestSlingTakeSerial{ 0u };  // a hand took the slung gun (the grip owns it)
+    std::atomic<uint32_t> m_DrawLandedSerial{ 0u };      // 2.0.15 (s15b #3): a draw landed in a hand (the grip owns it)
     std::atomic<uint32_t> m_ChestSlingHangCount{ 0u };
     std::atomic<uint32_t> m_ChestSlingTakeCount{ 0u };
     // True while the active weapon is stowed (both hands empty).
@@ -2485,6 +2486,7 @@ public:
 	// Audit s15: log-only ownership invariants ([VR][Invariant], vr_invariants.h).
 	l4d2vr_invariant::Monitor m_OwnershipInvariants;
 	std::atomic<uint32_t> m_InvariantDropSends{ 0u }; // drop requests sent to the server (CreateMove)
+	std::atomic<uint32_t> m_InvariantShortcuts{ 0u }; // 2.0.15: self-test shortcuts (not judged by the monitor)
 	// 2.0.12 (review s12 G4): a holster draw the game refuses.
 	std::atomic<uint32_t> m_HolsterDrawRefusedCount{ 0u };
 	uint32_t m_ItemOwnerModSerial = 0u;

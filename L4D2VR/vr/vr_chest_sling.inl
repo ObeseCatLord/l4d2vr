@@ -33,6 +33,8 @@ void VR::StowActiveWeapon(uintptr_t weaponTag, int slot, const char* why)
 {
     if (weaponTag == 0u || slot < 0 || slot >= l4d2vr_holster::kZoneCount)
         return;
+    if (why && std::strncmp(why, "self-test", 9) == 0)
+        m_InvariantShortcuts.fetch_add(1u, std::memory_order_acq_rel);   // not a player action ([VR][Invariant])
     m_StowedSlot.store(slot, std::memory_order_release);
     m_ChestSlungWeapon.store(weaponTag, std::memory_order_release);
     if (slot == 0)

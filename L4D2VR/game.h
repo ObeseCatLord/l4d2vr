@@ -169,6 +169,13 @@ struct Player
 
     Vector controllerPos = { 0.f, 0.f, 0.f };
     QAngle controllerAngle = { 0.f, 0.f, 0.f };
+    // 2.0.15 (s15b #2): the hand pose of the contact pickup command, applied
+    // while THAT command runs (PlayerRunCommand), not while it is decoded: the
+    // decode-time aim was gone by the time the command ran, so a listen host
+    // resolved its own player's hand pickups with the head's view.
+    int gripPickupAimCommand = 0;
+    Vector gripPickupAimPos = { 0.f, 0.f, 0.f };
+    QAngle gripPickupAimAngles = { 0.f, 0.f, 0.f };
     QAngle prevControllerAngle = { 0.f, 0.f, 0.f };
     Vector prevControllerPos = { 0.f, 0.f, 0.f };
     bool hasPrevControllerPose = false;

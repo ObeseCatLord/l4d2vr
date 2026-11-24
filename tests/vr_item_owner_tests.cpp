@@ -58,10 +58,18 @@ int main()
     t += 5000;
     d = step(o, kPistol, 1, kLeft);
     Check(d.autoSwitch && !d.physicalLeft, "an item never held goes to the dominant hand");
-    // A picked-up replacement in slot1 belongs to the slot's last hand.
+    // 2.0.15 (s15 F5): the memory is per item. A picked-up replacement in
+    // slot1 is a new entity: never held, so it goes to the dominant hand, not
+    // to the hand that last held the gun it replaced.
     t += 5000;
-    d = step(o, kNewGun, 0, kRight);
-    Check(d.autoSwitch && d.physicalLeft, "a new slot1 gun returns to the slot's last hand");
+    d = step(o, kNewGun, 0, kLeft);
+    Check(d.autoSwitch && !d.physicalLeft && d.change, "a new slot1 gun (another entity) goes to the dominant hand");
+    // A refused mod selection does not cover the next game switch (s15 F14).
+    o.ModSelected(t);
+    o.CancelModSelected();
+    t += 100;
+    d = step(o, kGun, 0, kLeft);
+    Check(d.autoSwitch, "a refused draw leaves the next switch to the owner rule");
     // Incapacitated: the pistol in the dominant hand.
     o.Note(1, kLeft);
     t += 5000;

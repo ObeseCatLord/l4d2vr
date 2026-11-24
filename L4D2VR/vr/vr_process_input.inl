@@ -1926,6 +1926,19 @@ void VR::ProcessInput()
             m_HolsterHandOverWrongZone.store(frameValid && heldSlot >= 0 &&
                 grabInput.ownZoneUnderHand != l4d2vr_holster::Zone::None &&
                 grabInput.ownZoneUnderHand != static_cast<l4d2vr_holster::Zone>(heldSlot), std::memory_order_release);
+            {
+                // 2.0.15 (s15 F17): the hold GrabFsm keeps is the grip's hold of
+                // one item. When the active item is replaced without a squeeze (a
+                // Use pickup, a game switch) that hold is stale: its release must
+                // not put the NEW item away because it sits in the same slot.
+                const uintptr_t grabActiveTag = localPlayer ? reinterpret_cast<uintptr_t>(localPlayer->GetActiveWeapon()) : 0u;
+                if (grabActiveTag != m_HolsterGrabItem)
+                {
+                    if (m_HolsterGrab.Holding())
+                        m_HolsterGrab.Reset();
+                    m_HolsterGrabItem = grabActiveTag;
+                }
+            }
             const l4d2vr_holster::GrabOutput grab = m_HolsterGrab.Update(grabInput);
             UpdateChestSling(localPlayer, ready, frameValid ? &frame : nullptr, drawableMask, m_WeaponGripPhysicalDown,
                 grab.selectSlot >= 0 || grab.holsterTo >= 0 || grab.putAwaySlot >= 0 ||

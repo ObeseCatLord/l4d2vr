@@ -1816,7 +1816,7 @@ public:
     // A squeeze of the owning hand over another holster with its item kept
     // (Pavlov PutFailure): a click and the AmmoGrab pattern.
     std::atomic<bool> m_HolsterHandOverWrongZone{ false };
-    void PlayHolsterFailureFeedback();
+    void PlayHolsterFailureFeedback(const char* why);
     // Pavlov AmmoGrab on a holster take or put with the pavlov layout in
     // Physical mode, else the given pulse.
     void HolsterTakePutHaptic(bool physicalLeft, float durationSeconds, float frequency, float amplitude);
@@ -1854,6 +1854,7 @@ public:
     }
     l4d2vr_holster::Layout m_HolsterLayout{};
     l4d2vr_holster::GrabFsm m_HolsterGrab;
+    uintptr_t m_HolsterGrabItem = 0u;   // 2.0.15 (s15 F17): the active item the grab state belongs to
     struct HolsterRenderItem
     {
         void* renderable = nullptr;   // IClientRenderable of the carried weapon entity

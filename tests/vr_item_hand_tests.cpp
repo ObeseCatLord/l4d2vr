@@ -198,25 +198,39 @@ static void TestDrawWatch()
 static void TestFreeDrawLandsBeforeHandsChange()
 {
     FreeDraw draw;
-    CHECK(draw.Update(1, 10u, 0u) == FreeDraw::Result::None);   // idle
-    // Magnum (tag 10) active in slot2 (index 1); the left hand draws slot1.
-    draw.Start(0, true, 10u, 1000u);
-    CHECK(draw.Active() && draw.Slot() == 0 && draw.PhysicalLeft());
-    CHECK(draw.Update(1, 10u, 1016u) == FreeDraw::Result::None);  // not switched yet: no hand change
-    CHECK(draw.Update(0, 20u, 1050u) == FreeDraw::Result::Landed); // the shotgun is active
-    CHECK(!draw.Active() && draw.Update(0, 20u, 1060u) == FreeDraw::Result::None);
+    CHECK(draw.Update(10u, 0u) == FreeDraw::Result::None);   // idle
+    // Magnum (tag 10) active in slot2; the left hand draws the shotgun (tag 20) from slot1.
+    CHECK(draw.Start(0, true, 20u, 1000u));
+    CHECK(draw.Active() && draw.Pending(20u) && draw.Slot() == 0 && draw.PhysicalLeft());
+    CHECK(!draw.Start(0, true, 20u, 1040u));                  // s15 F11: a second squeeze for it sends nothing
+    CHECK(draw.Update(10u, 1016u) == FreeDraw::Result::None);  // not switched yet: no hand change
+    CHECK(draw.Update(20u, 1050u) == FreeDraw::Result::Landed); // the shotgun is active
+    CHECK(draw.Last().slot == 0 && draw.Last().physicalLeft && draw.Last().target == 20u);
+    CHECK(!draw.Active() && draw.Update(20u, 1060u) == FreeDraw::Result::None);
     // The game refuses (empty gun): nothing lands within the window.
-    draw.Start(0, true, 10u, 2000u);
-    CHECK(draw.Update(1, 10u, 2500u) == FreeDraw::Result::None);
-    CHECK(draw.Update(1, 10u, 2000u + FreeDraw::kTimeoutMs) == FreeDraw::Result::Refused);
+    CHECK(draw.Start(0, true, 20u, 2000u));
+    CHECK(draw.Update(10u, 2900u) == FreeDraw::Result::None);   // a 900 ms answer is still coming
+    CHECK(draw.Update(10u, 2000u + FreeDraw::kTimeoutMs) == FreeDraw::Result::Refused);
     CHECK(!draw.Active());
-    // Another item became active (a heal, a throw): not this draw.
-    draw.Start(0, true, 10u, 3000u);
-    CHECK(draw.Update(3, 30u, 3050u) == FreeDraw::Result::Refused);
-    // A reset cancels it.
-    draw.Start(2, false, 10u, 4000u);
+    // s15 F6: another item becoming active (a Use pickup, a game switch) is
+    // not this draw's refusal; the draw still lands when its item arrives.
+    CHECK(draw.Start(0, true, 20u, 3000u));
+    CHECK(draw.Update(30u, 3050u) == FreeDraw::Result::None);
+    CHECK(draw.Update(20u, 3400u) == FreeDraw::Result::Landed && draw.Last().physicalLeft);
+    // Two holsters within one round trip: each lands by its own entity and hand.
+    CHECK(draw.Start(0, true, 20u, 4000u));
+    CHECK(draw.Start(2, false, 40u, 4040u));
+    CHECK(draw.Update(20u, 4300u) == FreeDraw::Result::Landed && draw.Last().target == 20u && draw.Last().physicalLeft);
+    CHECK(draw.Active() && draw.Pending(40u));
+    CHECK(draw.Update(40u, 4400u) == FreeDraw::Result::Landed && draw.Last().target == 40u && !draw.Last().physicalLeft);
+    // A reset cancels everything; a cancelled target never lands.
+    CHECK(draw.Start(2, false, 40u, 5000u));
+    draw.CancelTarget(40u);
+    CHECK(!draw.Active() && draw.Update(40u, 5050u) == FreeDraw::Result::None);
+    CHECK(draw.Start(2, false, 40u, 6000u));
     draw.Cancel();
-    CHECK(!draw.Active() && draw.Slot() == -1 && draw.Update(2, 40u, 4050u) == FreeDraw::Result::None);
+    CHECK(!draw.Active() && draw.Slot() == -1 && draw.Update(40u, 6050u) == FreeDraw::Result::None);
+    CHECK(!draw.Start(-1, true, 20u, 7000u) && !draw.Start(0, true, 0u, 7000u));
 
     // The landed draw adopts the squeeze: the new item hand holds the item
     // (toggle grip held, no fresh press that could put it straight back).

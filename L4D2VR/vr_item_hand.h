@@ -226,12 +226,15 @@ namespace l4d2vr_item_hand
         {
             for (Entry& e : m_Entries)
                 e.active = false;
+            m_Last.active = false;
         }
         void CancelTarget(std::uintptr_t target)
         {
             for (Entry& e : m_Entries)
                 if (e.target == target)
                     e.active = false;
+            if (m_Last.target == target)
+                m_Last.active = false;
         }
         bool Active() const
         {

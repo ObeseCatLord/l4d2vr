@@ -200,14 +200,24 @@ void VR::HolsterTakePutHaptic(bool physicalLeft, float durationSeconds, float fr
         TriggerPhysicalHandHapticPulse(physicalLeft, durationSeconds, frequency, amplitude, 2);
 }
 
-void VR::PlayHolsterFailureFeedback()
+void VR::PlayHolsterFailureFeedback(const char* why)
 {
     // 2.0.14 (pavlov layout, Physical): Pavlov PutFailureSound + AmmoGrab.
-    if (!m_HolsterLayout.pavlovHips || !PhysicalGameplayActive())
+    // 2.0.15 (s15 F8): every layout in Physical gets a cue (the forefront
+    // layout a short double tick), so a refused put-away is felt, not only logged.
+    if (!PhysicalGameplayActive())
         return;
-    TryPlayKillSoundSpec(std::string("game:") + l4d2vr_pavlov_feel::kHolsterFailureSound, 0.6f, nullptr, false);
-    PlayPavlovHaptic(IsGameplayHandLeftPhysical(false), l4d2vr_pavlov_feel::Effect::AmmoGrab);
-    Game::logMsg("[VR][Holster] put-away refused: another holster is under the hand (the item stays in the hand)");
+    if (m_HolsterLayout.pavlovHips)
+    {
+        TryPlayKillSoundSpec(std::string("game:") + l4d2vr_pavlov_feel::kHolsterFailureSound, 0.6f, nullptr, false);
+        PlayPavlovHaptic(IsGameplayHandLeftPhysical(false), l4d2vr_pavlov_feel::Effect::AmmoGrab);
+    }
+    else
+    {
+        TriggerPhysicalHandHapticPulse(IsGameplayHandLeftPhysical(false), 0.02f, 80.0f, 0.35f, 2);
+    }
+    Game::logMsg("[VR][Holster] put-away refused: %s (the item stays in the hand)",
+        why ? why : "another holster is under the hand");
 }
 
 bool VR::GrabHoverUpdate(bool physicalLeft, l4d2vr_grab_hover::Source source, int key, float overMeters, bool handFree)

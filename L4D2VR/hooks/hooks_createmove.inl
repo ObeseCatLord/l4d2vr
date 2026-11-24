@@ -1478,7 +1478,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
             // holster keeps the item and says so (Pavlov PutFailure cue).
             if (gripDropRequested && pistolDropHand == l4d2vr_dual::Hand::None &&
                 m_VR->m_HolsterHandOverWrongZone.load(std::memory_order_acquire))
-                m_VR->PlayHolsterFailureFeedback();
+                m_VR->PlayHolsterFailureFeedback(nullptr);
 			// Hand throw: tap the trigger (pin), let go of the grip to throw; or
 			// hold the trigger through the swing and let go of it.
 			bool handThrowNow = false;

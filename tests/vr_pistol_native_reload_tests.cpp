@@ -117,7 +117,18 @@ static bool VRPoseRelayReadEdictIdentity(edict_t* edict, int& index, unsigned& s
     index = edict->index; serial = edict->serial; return index > 0 && index < 65;
 }
 static void VRPoseRelaySendClientCommand(void*, edict_t*, const char* command) { sentCommands.emplace_back(command); }
-struct Player { bool isUsingVR = true; l4d2vr_magazine::NativeReloadLedger physicalReloadLedger; };
+struct PickupVec3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
+using Vector = PickupVec3;
+using QAngle = PickupVec3;
+struct Player
+{
+    bool isUsingVR = true;
+    l4d2vr_magazine::NativeReloadLedger physicalReloadLedger;
+    // 2.0.15 (s15b #2): the hand pose a contact pickup is resolved from.
+    int gripPickupAimCommand = 0;
+    PickupVec3 gripPickupAimPos{};
+    PickupVec3 gripPickupAimAngles{};
+};
 
 struct Game
 {
@@ -157,6 +168,12 @@ struct Hooks
 {
     static inline Game* m_Game = nullptr;
     static inline VR* m_VR = nullptr;
+    // Server command controller aim (hooks.h), set while a pickup command runs.
+    static inline thread_local bool m_ServerCommandControllerAimOverride = false;
+    static inline thread_local void* m_ServerCommandControllerAimPlayer = nullptr;
+    static inline thread_local PickupVec3 m_ServerCommandControllerAimOrigin{};
+    static inline thread_local PickupVec3 m_ServerCommandControllerAimAngles{};
+    static inline thread_local int m_ServerCommandControllerAimReason = 0;
     struct Hook { bool isEnabled = true; bool (*fOriginal)(void*) = &NativeReloadOriginal; };
     struct PlayerHook { bool isEnabled = true; void (*fOriginal)(void*, CUserCmd*, void*) = &NativePlayerOriginal; };
     static PlayerHook hkPistolPlayerRunCommand;

@@ -174,6 +174,7 @@ struct Player
     // decode-time aim was gone by the time the command ran, so a listen host
     // resolved its own player's hand pickups with the head's view.
     int gripPickupAimCommand = 0;
+    std::uint64_t gripPickupAimAtMs = 0u;   // 2.0.15 (s15c A): when it was decoded
     Vector gripPickupAimPos = { 0.f, 0.f, 0.f };
     QAngle gripPickupAimAngles = { 0.f, 0.f, 0.f };
     QAngle prevControllerAngle = { 0.f, 0.f, 0.f };

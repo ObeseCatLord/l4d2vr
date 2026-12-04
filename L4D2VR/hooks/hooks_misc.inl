@@ -26030,6 +26030,49 @@ namespace
         return IsFiniteVector3(origin) && IsFiniteViewAngle(angles);
     }
 
+    // 2.0.15 (s15c A): the server player index of an entity (-1 unknown).
+    static int ServerPlayerIndexOf(void* player)
+    {
+        if (!player || !Hooks::m_Game || !Hooks::m_Game->m_Offsets || !Hooks::m_Game->m_Offsets->CBaseEntity_entindex.valid)
+            return -1;
+        int index = -1;
+#ifdef _MSC_VER
+        __try
+#endif
+        {
+            using Index = int (__thiscall*)(void*);
+            index = reinterpret_cast<Index>(Hooks::m_Game->m_Offsets->CBaseEntity_entindex.address)(player);
+        }
+#ifdef _MSC_VER
+        __except (EXCEPTION_EXECUTE_HANDLER) { index = -1; }
+#endif
+        return Hooks::m_Game->IsValidPlayerIndex(index) ? index : -1;
+    }
+
+    // 2.0.15 (s15c A): a hand contact pickup decoded for this player in the
+    // last 500 ms. Read by the player itself, not through the client's Use
+    // window, which the listen host's own pickups never opened.
+    static bool TryGetFreshPickupAim(void* player, Vector& origin, QAngle& angles)
+    {
+        const int index = ServerPlayerIndexOf(player);
+        if (index < 0)
+            return false;
+        const Player& picker = Hooks::m_Game->m_PlayersVRInfo[static_cast<size_t>(index)];
+        const std::uint64_t now = GetTickCount64();
+        if (!picker.isUsingVR || picker.gripPickupAimCommand == 0 || picker.gripPickupAimAtMs == 0u ||
+            now < picker.gripPickupAimAtMs || now - picker.gripPickupAimAtMs > 500u)
+            return false;
+        origin = picker.gripPickupAimPos;
+        angles = picker.gripPickupAimAngles;
+        return IsFiniteVector3(origin) && IsFiniteViewAngle(angles);
+    }
+    static void ConsumePickupAim(void* player)
+    {
+        const int index = ServerPlayerIndexOf(player);
+        if (index >= 0)
+            Hooks::m_Game->m_PlayersVRInfo[static_cast<size_t>(index)].gripPickupAimCommand = 0;
+    }
+
     // 2.0.15 (s15b #2): the pose of the hand's contact pickup command while it
     // runs (dPistolPlayerRunCommand), else the newest decoded controller pose.
     static bool TryBuildServerUsePose(void* player, Vector& origin, QAngle& angles)
@@ -26409,6 +26452,7 @@ namespace
 
 void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
 {
+    bool objectPullUse = false;
     if (void* objectPullTarget =
         ObjectPullSelectPendingNativePickupTarget(ecx))
     {
@@ -26416,6 +26460,7 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
         // injected +use edge. Use the exact entity that reached the controller
         // instead of letting a nearby item win the ordinary aim lookup.
         useEntity = objectPullTarget;
+        objectPullUse = true;
         if (m_VR && m_VR->m_ObjectPullDebugLog)
         {
             Game::logMsg(
@@ -26426,6 +26471,55 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
     }
 
     ScopedPistolPickupAmmo pistolAmmo(ecx, useEntity);
+    // 2.0.15 (s15c B): one line per pickup naming the path that resolved it
+    // and what the secondary slot holds afterwards (a magnum, a pistol, dual).
+    struct PickupPathLog
+    {
+        void* player; void* entity; const char* path;
+        ~PickupPathLog()
+        {
+            if (!player || !entity) return;
+            static uint64_t s_last = 0u;
+            const uint64_t now = GetTickCount64();
+            if (now - s_last < 250u) return;
+            s_last = now;
+            char cls[128] = {};
+            if (!ManualCarryImpactReadServerClassName(entity, cls, sizeof(cls))) std::snprintf(cls, sizeof(cls), "?");
+            ObjectPullWeaponSpawnSnapshot spawn{};
+            const bool spawner = std::strstr(cls, "_spawn") != nullptr && ObjectPullReadWeaponSpawnSnapshot(entity, spawn);
+            int secondaryId = 0, dual = -1;
+#ifdef _MSC_VER
+            __try
+#endif
+            {
+                void* secondary = PistolPickupSecondary(player);
+                if (secondary)
+                {
+                    secondaryId = reinterpret_cast<Server_WeaponCSBase*>(secondary)->GetWeaponID();
+                    if (secondaryId == static_cast<int>(C_WeaponCSBase::WeaponID::PISTOL))
+                        dual = reinterpret_cast<const unsigned char*>(secondary)[0x17DD] != 0u ? 1 : 0;
+                }
+            }
+#ifdef _MSC_VER
+            __except (EXCEPTION_EXECUTE_HANDLER) { secondaryId = -1; }
+#endif
+            Game::logMsg("[VR][Pickup] use player=%d path=%s entity=%s%s%d -> secondary weaponId=%d dual=%d",
+                ServerPlayerIndexOf(player), path, cls, spawner ? " spawnerWeaponId=" : " ", spawner ? spawn.weaponId : 0,
+                secondaryId, dual);
+        }
+    } pickupLog{ ecx, useEntity, objectPullUse ? "object pull" : "head (vanilla aim)" };
+    Vector handOrigin;
+    QAngle handAngles;
+    if (TryGetFreshPickupAim(ecx, handOrigin, handAngles))
+    {
+        // 2.0.15 (s15c A): the empty hand's contact pickup: from the hand.
+        pickupLog.path = "hand contact pickup";
+        ScopedServerUseControllerAimOverride useAim(ecx, handOrigin, handAngles);
+        hkPlayerUse.fOriginal(ecx, useEntity);
+        ConsumePickupAim(ecx);
+        ObjectPullCompleteNativePickupUsercmd(ecx, useEntity);
+        return;
+    }
     const bool useAimActive = IsServerUseControllerAimWindowActive();
     if (useAimActive)
     {
@@ -26464,6 +26558,7 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
                 controllerOrigin.x, controllerOrigin.y, controllerOrigin.z,
                 controllerAngles.x, controllerAngles.y, controllerAngles.z);
         }
+        pickupLog.path = "Use, aimed by the controller";
         ScopedServerUseControllerAimOverride useAim(ecx, controllerOrigin, controllerAngles);
         hkPlayerUse.fOriginal(ecx, useEntity);
         ObjectPullCompleteNativePickupUsercmd(
@@ -26491,6 +26586,30 @@ Server_BaseEntity* Hooks::dFindUseEntity(void* ecx, void* edx, float radius, flo
         return rememberPistol(reinterpret_cast<Server_BaseEntity*>(objectPullTarget));
     }
 
+    {
+        // 2.0.15 (s15c A): the empty hand's contact pickup is resolved around
+        // the hand (Pavlov grab reach), for the listen host's own player too.
+        Vector handOrigin;
+        QAngle handAngles;
+        if (m_VR && TryGetFreshPickupAim(ecx, handOrigin, handAngles))
+        {
+            ScopedServerUseControllerAimOverride useAim(ecx, handOrigin, handAngles);
+            Server_BaseEntity* const found = hkFindUseEntity.fOriginal(ecx, 0.24f * m_VR->m_VRScale, -1.0f, -1.0f,
+                traceResult, extra);
+            static uint64_t s_lastHandFindLog = 0u;
+            const uint64_t nowMs = GetTickCount64();
+            if (nowMs - s_lastHandFindLog >= 250u)
+            {
+                s_lastHandFindLog = nowMs;
+                char cls[128] = {};
+                if (!found || !ManualCarryImpactReadServerClassName(found, cls, sizeof(cls)))
+                    std::snprintf(cls, sizeof(cls), found ? "?" : "nothing");
+                Game::logMsg("[VR][PickupAim] FindUseEntity player=%d path=hand contact pickup hand=(%.0f %.0f %.0f) found=%s",
+                    ServerPlayerIndexOf(ecx), handOrigin.x, handOrigin.y, handOrigin.z, cls);
+            }
+            return rememberPistol(found);
+        }
+    }
     const bool useAimActive = IsServerUseControllerAimWindowActive();
     if (useAimActive)
     {

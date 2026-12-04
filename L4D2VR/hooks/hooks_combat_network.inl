@@ -3284,9 +3284,22 @@ int Hooks::dReadUsercmd(void* buf, CUserCmd* move, CUserCmd* from)
             {
                 Player& picker = m_Game->m_PlayersVRInfo[static_cast<size_t>(i)];
                 picker.gripPickupAimCommand = move->command_number;
+                picker.gripPickupAimAtMs = GetTickCount64();
                 picker.gripPickupAimPos = picker.controllerPos;
                 picker.gripPickupAimAngles = picker.controllerAngle;
                 NormalizeAndClampViewAngles(picker.gripPickupAimAngles);
+                static uint64_t s_lastPickupDecodeLog = 0u;
+                if (picker.gripPickupAimAtMs - s_lastPickupDecodeLog >= 250u)
+                {
+                    s_lastPickupDecodeLog = picker.gripPickupAimAtMs;
+                    Game::logMsg("[VR][PickupAim] decoded hand pickup player=%d command=%d hand=(%.0f %.0f %.0f)",
+                        i, move->command_number, picker.gripPickupAimPos.x, picker.gripPickupAimPos.y, picker.gripPickupAimPos.z);
+                }
+            }
+            else if (hasValidPlayer)
+            {
+                Game::logMsg("[VR][PickupAim] hand pickup command=%d without a usable hand pose (player=%d)",
+                    move->command_number, i);
             }
         }
 		if (IsCurrentServerPlayerUsingMountedWeapon())

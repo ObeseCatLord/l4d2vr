@@ -266,7 +266,7 @@ namespace
 			out = *reinterpret_cast<void* const*>(ptrAddress);
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			out = nullptr;
 			return false;
@@ -283,7 +283,7 @@ namespace
 			*reinterpret_cast<void**>(ptrAddress) = value;
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -300,7 +300,7 @@ namespace
 			out = *reinterpret_cast<const int*>(ptrAddress);
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			out = 0;
 			return false;
@@ -323,7 +323,7 @@ namespace
 		{
 			return createParticleEffect(particleProperty, particleName, attachType, attachment, originOffset, unknown);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return nullptr;
 		}
@@ -345,7 +345,7 @@ namespace
 		{
 			stopParticleEffect(particleProperty, effect);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 		}
 	}
@@ -386,7 +386,7 @@ namespace
 			setControlPoint(effect, controlPoint, position);
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -414,7 +414,7 @@ namespace
 			setForward(effect, controlPoint, normalizedForward);
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -638,7 +638,7 @@ namespace
 		{
 			activeWeapon = localPlayer->GetActiveWeapon();
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			activeWeapon = nullptr;
 		}
@@ -803,7 +803,7 @@ namespace
 					return true;
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -1192,7 +1192,7 @@ namespace
             return true;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
     bool ServerExecutionWeaponIsPistol(const ServerPistolExecution& context)
@@ -1209,7 +1209,7 @@ namespace
             return weapon && weapon->GetWeaponID() == static_cast<int>(C_WeaponCSBase::WeaponID::PISTOL);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
     l4d2vr_server_pistol::Weapon ReadServerReloadWeapon(void* owner)
@@ -1234,7 +1234,7 @@ namespace
             return {reinterpret_cast<uintptr_t>(weapon), serial};
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return {}; }
+        __except (l4d2vr_frame_perf::CountFault()) { return {}; }
 #endif
     }
 }
@@ -1444,7 +1444,7 @@ namespace
             if (!Hooks::hkEyePosition.fOriginal(player, &result))
                 return false;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -1471,7 +1471,7 @@ namespace
             return index >= 1u && index < static_cast<unsigned int>(Game::kMaxPlayers);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -1497,7 +1497,7 @@ namespace
             trace->TraceRay(ray, CONTENTS_SOLID | CONTENTS_WINDOW | CONTENTS_MOVEABLE, filter, result);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -1565,7 +1565,7 @@ namespace
             jockey = *reinterpret_cast<const int*>(base + VR::kJockeyAttackerOffset);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -1801,7 +1801,7 @@ namespace
                 weapon == effect.handle && reinterpret_cast<uintptr_t>(game->GetClientEntity(effect.player)) == effect.owner;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 
@@ -1821,7 +1821,7 @@ namespace
             return true;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 }
@@ -2430,7 +2430,7 @@ float __fastcall Hooks::dProcessUsercmds(void* ecx, void* edx, edict_t* player,
 						isUseableSlot = vtable[0x6E0 / sizeof(uintptr_t)];
 					}
 				}
-				__except (EXCEPTION_EXECUTE_HANDLER)
+				__except (l4d2vr_frame_perf::CountFault())
 				{
 					vtable = nullptr;
 					eyePositionSlot = 0;
@@ -2504,7 +2504,7 @@ float __fastcall Hooks::dProcessUsercmds(void* ecx, void* edx, edict_t* player,
 			activeWeaponAfterUsercmd = getActiveWeaponAfterUsercmd(pPlayer);
 			activeWeaponReadSucceeded = true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			activeWeaponAfterUsercmd = nullptr;
 		}
@@ -2817,7 +2817,7 @@ namespace
 			if (weapon)
 				weaponId = weapon->GetWeaponID();
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			weapon = nullptr;
 			weaponId = static_cast<int>(C_WeaponCSBase::WeaponID::NONE);
@@ -2843,7 +2843,7 @@ namespace
 			const auto* base = reinterpret_cast<const uint8_t*>(Hooks::m_Game->m_CurrentUsercmdPlayer);
 			return base[VR::kUsingMountedGunOffset] != 0 || base[VR::kUsingMountedWeaponOffset] != 0;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}

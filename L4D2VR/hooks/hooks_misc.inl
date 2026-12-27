@@ -32,10 +32,9 @@ namespace vr_vm_stabilize
             out = *reinterpret_cast<const T*>(p);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             // A caught fault costs tens of microseconds under Wine ([VR][Perf]).
-            l4d2vr_frame_perf::Add(l4d2vr_frame_perf::kFaults, 1);
             return false;
         }
 #else
@@ -54,9 +53,8 @@ namespace vr_vm_stabilize
             memcpy(out, p, len);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
-            l4d2vr_frame_perf::Add(l4d2vr_frame_perf::kFaults, 1);
             return false;
         }
 #else
@@ -835,7 +833,7 @@ namespace
         {
             return game->GetClientEntity(entityIndex);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -853,7 +851,7 @@ namespace
         {
             return game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(entity));
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -9556,7 +9554,7 @@ namespace
                 cycle = 1.0f;
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -9595,7 +9593,7 @@ namespace
             if (!l4d2vr_vm_anim::SequenceNames(studioHdr, outSequence, label, activity))
                 return l4d2vr_vm_anim::Kind::Unknown;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return l4d2vr_vm_anim::Kind::Unknown;
         }
@@ -22576,7 +22574,7 @@ namespace
                 const_cast<model_t*>(model));
             return modelName && *modelName;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             modelName = nullptr;
             return false;
@@ -22603,7 +22601,7 @@ namespace
                 false,
                 nullptr);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -22627,7 +22625,7 @@ namespace
         {
             return !material->IsErrorMaterial();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -22649,7 +22647,7 @@ namespace
             material->SetMaterialVarFlag(MATERIAL_VAR_NO_DRAW, noDraw);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -22670,7 +22668,7 @@ namespace
             material->IncrementReferenceCount();
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -22690,7 +22688,7 @@ namespace
         {
             material->DecrementReferenceCount();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
         }
 #else
@@ -25950,7 +25948,7 @@ void Hooks::dItemPostFrameServer(void* ecx, void* edx)
     {
         weaponId = weapon->GetWeaponID();
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return;
     }
@@ -26044,7 +26042,7 @@ namespace
             index = reinterpret_cast<Index>(Hooks::m_Game->m_Offsets->CBaseEntity_entindex.address)(player);
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { index = -1; }
+        __except (l4d2vr_frame_perf::CountFault()) { index = -1; }
 #endif
         return Hooks::m_Game->IsValidPlayerIndex(index) ? index : -1;
     }
@@ -26379,7 +26377,7 @@ namespace
             context.heldVtable = ManualThrowReadEntityVtable(held); context.heldClip = clip;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { context = {}; }
+        __except (l4d2vr_frame_perf::CountFault()) { context = {}; }
 #endif
     }
     static void CapturePistolPickupAmmo(void* owner, void* candidate)
@@ -26398,7 +26396,7 @@ namespace
             if (bytes[0x17DD] == 0u && clip >= 0 && clip <= 15) context->incomingClip = clip;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { context->incomingClip = -1; }
+        __except (l4d2vr_frame_perf::CountFault()) { context->incomingClip = -1; }
 #endif
     }
     static void PublishPistolPickupSingleAmmo(int index, const l4d2vr_pistol::AmmoSnapshot& after, l4d2vr_pistol::Hand pickup)
@@ -26447,7 +26445,7 @@ namespace
                 context.heldClip, context.incomingClip, clip);
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { }
+        __except (l4d2vr_frame_perf::CountFault()) { }
 #endif
     }
     class ScopedPistolPickupAmmo
@@ -26503,7 +26501,7 @@ namespace
             return reinterpret_cast<IsUseableEntity>(vtable[kSlotBytes / sizeof(void*)])(player, entity, 0u);
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 
@@ -26541,7 +26539,7 @@ namespace
             return std::isfinite(distance);
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 
@@ -26587,7 +26585,7 @@ namespace
             return edict->m_pUnk && (edict->m_fStateFlags & 2) == 0 ? edict->m_pUnk->GetBaseEntity() : nullptr;   // FL_EDICT_FREE
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        __except (l4d2vr_frame_perf::CountFault()) { return nullptr; }
 #endif
     }
 
@@ -26715,7 +26713,7 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
                 }
             }
 #ifdef _MSC_VER
-            __except (EXCEPTION_EXECUTE_HANDLER) { secondaryId = -1; }
+            __except (l4d2vr_frame_perf::CountFault()) { secondaryId = -1; }
 #endif
             Game::logMsg("[VR][Pickup] use player=%d path=%s entity=%s%s%d -> secondary weaponId=%d dual=%d",
                 ServerPlayerIndexOf(player), path, cls, spawner ? " spawnerWeaponId=" : " ", spawner ? spawn.weaponId : 0,
@@ -26895,7 +26893,7 @@ static C_BaseEntity* ObjectPullGetClientNativeHighlightTarget(
             return current;
         }
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
     }
 #else
@@ -26985,7 +26983,7 @@ static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* can
             vr->m_VRScale > 0.001f && distance <= 0.18f * vr->m_VRScale;
     }
 #ifdef _MSC_VER
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
 }
 
@@ -26993,7 +26991,7 @@ static bool TraceGripContact(IEngineTrace* engine, const Ray_t& ray, CTraceFilte
 {
     if (!engine || !filter || !trace) return false;
     __try { engine->TraceRay(ray, MASK_SHOT_HULL, filter, trace); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (l4d2vr_frame_perf::CountFault()) { return false; }
 }
 
 // Offers the pickup the hand touches and returns it (the nearest one, the same
@@ -27739,7 +27737,7 @@ namespace
             Hooks::m_Game->m_ModelRender->ForcedMaterialOverride(material);
             Hooks::hkDrawModelExecute.fOriginal(ecx, state, *info, bones);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
         }
         __try
@@ -27747,7 +27745,7 @@ namespace
             Hooks::m_Game->m_ModelRender->ForcedMaterialOverride(nullptr);
             material->ColorModulate(1.0f, 1.0f, 1.0f);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
         }
     }
@@ -27859,6 +27857,7 @@ bool __fastcall Hooks::dWorldPoseWeaponSetupBones(
     }
     if (result && boneToWorldOut)
     {
+        l4d2vr_frame_perf::Scope perfWeaponPoseScope(l4d2vr_frame_perf::kWeaponPoseUs);
         HooksWorldPoseApplyWeaponSetupBones(
             m_VR,
             m_Game,

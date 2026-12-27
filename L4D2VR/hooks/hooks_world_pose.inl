@@ -1813,7 +1813,7 @@
                         static_cast<int>(sizeof(float)));
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -2093,7 +2093,7 @@
             }
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outWeapon = nullptr;
             outRenderable = nullptr;
@@ -2118,7 +2118,7 @@
                 VR::kClip1Offset);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outClip = -2147483647;
             return false;
@@ -2147,7 +2147,7 @@
                     offset);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outHandle = 0u;
             return false;
@@ -2185,7 +2185,7 @@
                             static_cast<int>(handle)));
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             entity = nullptr;
         }
@@ -2250,7 +2250,7 @@
             }
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             entity = nullptr;
         }
@@ -2274,7 +2274,7 @@
                     GetClientRenderable();
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             renderable = nullptr;
         }
@@ -2315,7 +2315,7 @@
             }
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             model = nullptr;
         }
@@ -2346,7 +2346,7 @@
             }
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             model = nullptr;
         }
@@ -2617,7 +2617,7 @@
                 }
 #ifdef _MSC_VER
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            __except (l4d2vr_frame_perf::CountFault())
             {
                 currentRenderTransformValid = false;
             }
@@ -2870,7 +2870,7 @@
             outTarget = vtable[13];
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outTarget = nullptr;
             return false;
@@ -3031,7 +3031,7 @@
             std::snprintf(name, nameSize, "%s", modelName ? modelName : "<no model>");
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             std::snprintf(name, nameSize, "<fault>");
         }
@@ -5202,7 +5202,7 @@
                 weight,
                 bones);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outExceptionCode = static_cast<unsigned long>(
                 GetExceptionCode());
@@ -5325,7 +5325,7 @@
                 weight,
                 bones);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             exceptionCode = static_cast<unsigned long>(GetExceptionCode());
         }
@@ -6595,7 +6595,7 @@
                 *outReasonMask = reasonMask;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             suppressed = true;
             if (outReasonMask)
@@ -6622,7 +6622,7 @@
             valid = true;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outFlags = 0;
             valid = false;

@@ -30,7 +30,7 @@ namespace
             name[length] = '\0';
             return length > 0;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }

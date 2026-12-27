@@ -1409,7 +1409,7 @@ void VR::UpdateAutoFlashlight(C_BasePlayer* localPlayer)
             return;
         }
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         debugLog("[VR][AutoFlashlight] skip: player state read exception");
         return;

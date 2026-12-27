@@ -21,7 +21,7 @@ namespace
 		{
 			return *reinterpret_cast<void**>(entity);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return nullptr;
 		}
@@ -47,7 +47,7 @@ namespace
             return identity.Valid();
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { identity = {}; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { identity = {}; return false; }
 #endif
     }
 
@@ -73,7 +73,7 @@ namespace
             return true;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 
@@ -214,7 +214,7 @@ namespace
 			origin = *originPtr;
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -516,7 +516,7 @@ namespace
 			const int playerIndex = entindex(owner);
 			return Hooks::m_Game->IsValidPlayerIndex(playerIndex) ? playerIndex : -1;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return -1;
 		}
@@ -616,7 +616,7 @@ namespace
 		{
 			vtable = *reinterpret_cast<void***>(entity);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			vtable = nullptr;
 		}
@@ -663,7 +663,7 @@ namespace
 		{
 			teleport(entity, &pending.origin, applyAngles ? &pending.angles : nullptr, &pending.velocity);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ManualCarryThrow] Teleport call exception entity=%p target=%p",
@@ -768,7 +768,7 @@ namespace
 			return reinterpret_cast<Server_WeaponCSBase*>(sourceWeapon)->GetWeaponID();
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return static_cast<int>(C_WeaponCSBase::WeaponID::NONE);
 		}
@@ -922,7 +922,7 @@ namespace
 			return length > 0;
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			output[0] = '\0';
 			return false;
@@ -961,7 +961,7 @@ namespace
 			return true;
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			team = 0;
 			lifeState = 1;
@@ -1078,7 +1078,7 @@ namespace
 			return entindex(entity);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return -1;
 		}
@@ -1115,7 +1115,7 @@ namespace
 				}
 #ifdef _MSC_VER
 			}
-			__except (EXCEPTION_EXECUTE_HANDLER)
+			__except (l4d2vr_frame_perf::CountFault())
 			{
 				return true;
 			}
@@ -1189,7 +1189,7 @@ namespace
 			return ManualThrowIsFiniteVector(origin);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			origin = {};
 			return false;
@@ -1213,7 +1213,7 @@ namespace
 		{
 			vtable = *reinterpret_cast<void***>(Hooks::m_Game->m_EngineTraceServer);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			vtable = nullptr;
 		}
@@ -1251,7 +1251,7 @@ namespace
 			enumerate(Hooks::m_Game->m_EngineTraceServer, minimums, maximums, &collector);
 			return true;
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -1336,7 +1336,7 @@ namespace
 			return true;
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -1544,7 +1544,7 @@ namespace
 			result = takeDamage(target, damageInfo.data());
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ManualInventoryImpact] damage exception path=%s type=%s target=%p",
@@ -1978,7 +1978,7 @@ namespace
 			teamNum = *reinterpret_cast<const int*>(base + kServerTeamNumOffset);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -2021,7 +2021,7 @@ namespace
 			}
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			result = {};
 		}
@@ -2067,7 +2067,7 @@ namespace
 			utilRemove(dummy);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ManualEmptyHands] placeholder remove exception player=%d dummy=%p reason=%s",
@@ -2123,7 +2123,7 @@ namespace
 			dummy = giveNamedItem(ownerPlayer, "weapon_pistol", 0, true, nullptr);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			dummy = nullptr;
 		}
@@ -2265,7 +2265,7 @@ namespace
 				clipHalving, sizeof(clipHalving)) == 0;
 		}
 #ifdef _MSC_VER
-		__except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+		__except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
 	}
 
@@ -2305,7 +2305,7 @@ namespace
             return result.Valid();
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
     static bool ManualPistolSelectAmmo(int index, const l4d2vr_pistol::AmmoSnapshot& source,
@@ -2409,7 +2409,7 @@ namespace
 			}
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg("[VR][PistolDetach] native split exception player=%d source=%p created=%p", playerIndex, pending.sourceWeapon, created);
 		}
@@ -2418,7 +2418,7 @@ namespace
 		{
 #ifdef _MSC_VER
 			__try { remove(created); }
-			__except (EXCEPTION_EXECUTE_HANDLER) { }
+			__except (l4d2vr_frame_perf::CountFault()) { }
 #else
 			remove(created);
 #endif
@@ -2468,7 +2468,7 @@ namespace
                 activeMatches = reinterpret_cast<Active>(Hooks::m_Game->m_Offsets->GetActiveWeapon.address)(ownerPlayer) == pending.sourceWeapon;
             }
 #ifdef _MSC_VER
-            __except (EXCEPTION_EXECUTE_HANDLER) { activeMatches = false; }
+            __except (l4d2vr_frame_perf::CountFault()) { activeMatches = false; }
 #endif
         }
         const std::int64_t dropAge = static_cast<std::int64_t>(player.manualThrowLastTick) - pending.releaseTick;
@@ -2519,7 +2519,7 @@ namespace
 			weaponDrop(ownerPlayer, pending.sourceWeapon, nullptr, &pending.velocity);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ManualInventoryThrow] native drop exception player=%d type=%s source=%p",
@@ -2821,7 +2821,7 @@ namespace
 			return name[0] != '\0';
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			name[0] = '\0';
 			return false;
@@ -2844,7 +2844,7 @@ namespace
 			index = reinterpret_cast<EntindexFn>(Hooks::m_Game->m_Offsets->CBaseEntity_entindex.address)(serverEntity);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return none;
 		}
@@ -2909,7 +2909,7 @@ namespace
 				*reinterpret_cast<const int*>(bytes + kWeaponSelectionOffset);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			snapshot = {};
 			return false;
@@ -2985,7 +2985,7 @@ namespace
 			utilRemove(entity);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ObjectPull][server] UTIL_Remove exception entity=%p",
@@ -3094,7 +3094,7 @@ namespace
 				kMapSpawnReserveAmmo;
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ObjectPull][server] map spawn materialization exception source=%p class=%s weaponId=%d created=%p",
@@ -3188,7 +3188,7 @@ namespace
 			dispatchSpawn(created, true);
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			Game::logMsg(
 				"[VR][ObjectPull][server] map prop materialization exception source=%p class=%s targetHint=%u weaponId=%d created=%p",
@@ -3252,7 +3252,7 @@ namespace
 				snapshot.itemCount - 1;
 #ifdef _MSC_VER
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return false;
 		}
@@ -3328,7 +3328,7 @@ namespace
 				}
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			entity = nullptr;
 			resolved = false;
@@ -4498,7 +4498,7 @@ static bool PhysicalNativeReloadIsBlocked(void* weapon)
         return player.isUsingVR && player.physicalReloadLedger.Blocks(reinterpret_cast<uintptr_t>(weapon));
     }
 #ifdef _MSC_VER
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
 }
 
@@ -4706,7 +4706,7 @@ namespace
                 f.nextAttack > 0;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             f.ok = false;
         }
@@ -4732,7 +4732,7 @@ namespace
             return false;
 #ifdef _MSC_VER
         __try { *reinterpret_cast<T*>(field) = value; return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #else
         *reinterpret_cast<T*>(field) = value;
         return true;
@@ -4748,7 +4748,7 @@ namespace
             return false;
 #ifdef _MSC_VER
         __try { value = *reinterpret_cast<const T*>(field); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #else
         value = *reinterpret_cast<const T*>(field);
         return true;
@@ -4772,7 +4772,7 @@ namespace
             return weapon;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { weaponId = 0; return nullptr; }
+        __except (l4d2vr_frame_perf::CountFault()) { weaponId = 0; return nullptr; }
 #endif
     }
 

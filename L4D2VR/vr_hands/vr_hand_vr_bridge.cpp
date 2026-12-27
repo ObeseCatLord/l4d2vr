@@ -65,7 +65,7 @@ namespace
         {
             result = input->GetSkeletalSummaryData(action, summaryType, &outSummary);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             faulted = true;
         }
@@ -2388,7 +2388,7 @@ namespace
             return true;
 #if defined(_MSC_VER)
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             out = 0;
             return false;
@@ -2409,7 +2409,7 @@ namespace
             return true;
 #if defined(_MSC_VER)
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             out = {};
             return false;
@@ -2430,7 +2430,7 @@ namespace
             return true;
 #if defined(_MSC_VER)
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -3165,7 +3165,7 @@ namespace
                 ? handle : 0u;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return 0u; }
+        __except (l4d2vr_frame_perf::CountFault()) { return 0u; }
 #endif
     }
 
@@ -3193,7 +3193,7 @@ namespace
             return true;
 #if defined(_MSC_VER)
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outWeapon = nullptr;
             outWeaponId = C_WeaponCSBase::WeaponID::NONE;
@@ -4000,7 +4000,7 @@ namespace
             return l4d2vr_shell::ValidHandle(handle) && clip >= 0 && clip <= 30;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
     bool ReadClientPistolMagazineContext(Game* game, C_BasePlayer*& player, C_WeaponCSBase*& weapon,
@@ -4019,7 +4019,7 @@ namespace
                 MagazineInteractionTryReadValue(player, VR::kAmmoArrayOffset + ammoType * static_cast<int>(sizeof(int)), reserve);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 }
@@ -4859,7 +4859,7 @@ namespace
             return true;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
     }
 }
@@ -11381,7 +11381,7 @@ namespace
         {
             highestIndex = game->m_ClientEntityList->GetHighestEntityIndex();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return -1;
         }
@@ -11400,7 +11400,7 @@ namespace
                 if (game->m_ClientEntityList->GetClientEntity(i) == entity)
                     return i;
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            __except (l4d2vr_frame_perf::CountFault())
             {
                 return -1;
             }

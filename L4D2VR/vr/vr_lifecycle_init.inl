@@ -4,19 +4,19 @@ namespace
     inline bool SafeReadU8(const unsigned char* base, int off, unsigned char& out)
     {
         __try { out = *reinterpret_cast<const unsigned char*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0; return false; }
     }
 
     inline bool SafeReadInt(const unsigned char* base, int off, int& out)
     {
         __try { out = *reinterpret_cast<const int*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0; return false; }
     }
 
     inline bool SafeReadFloat(const unsigned char* base, int off, float& out)
     {
         __try { out = *reinterpret_cast<const float*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0.0f; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0.0f; return false; }
     }
 
     inline bool ReadEarlyConfigBool(const char* key, bool defaultValue)

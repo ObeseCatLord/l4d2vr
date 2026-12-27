@@ -99,6 +99,14 @@ namespace l4d2vr_frame_perf
         g_Counters[counter].fetch_add(value, std::memory_order_relaxed);
     }
 
+    // The filter of every guarded block in the mod (EXCEPTION_EXECUTE_HANDLER is
+    // 1): "faults" in the line counts them all (2.0.16, review 2.0.15 B4).
+    inline int CountFault()
+    {
+        Add(kFaults, 1);
+        return 1;
+    }
+
     inline uint64_t ToUs(std::chrono::steady_clock::duration d)
     {
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(d).count();

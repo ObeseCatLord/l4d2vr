@@ -26,7 +26,7 @@ namespace
             out = *reinterpret_cast<const Vector*>(reinterpret_cast<const unsigned char*>(base) + offset);
             return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             out = Vector(0.0f, 0.0f, 0.0f);
             return false;
@@ -57,7 +57,7 @@ namespace
             hit = trace.endpos;
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }

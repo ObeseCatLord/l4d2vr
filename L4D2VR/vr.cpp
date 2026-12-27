@@ -900,7 +900,7 @@ namespace
             C_WeaponCSBase* activeWeapon = reinterpret_cast<C_WeaponCSBase*>(player->GetActiveWeapon());
             return activeWeapon && activeWeapon->GetWeaponID() == C_WeaponCSBase::WeaponID::MELEE;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -3983,7 +3983,7 @@ namespace
         {
             return static_cast<C_BaseEntity*>(vr->m_Game->m_ClientEntityList->GetClientEntity(entityIndex));
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -4003,7 +4003,7 @@ namespace
             out = const_cast<C_BaseEntity*>(entity)->GetAbsOrigin();
             return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             out = Vector();
             return false;

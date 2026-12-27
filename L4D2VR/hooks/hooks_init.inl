@@ -349,7 +349,7 @@ namespace
             return vtable ? vtable[27] : nullptr;
         }
 #ifdef _MSC_VER
-        __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        __except (l4d2vr_frame_perf::CountFault()) { return nullptr; }
 #endif
     }
 }
@@ -846,7 +846,7 @@ int Hooks::initSourceHooks()
 		{
 			engineSoundVTable = *reinterpret_cast<void***>(m_Game->m_EngineSound);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			engineSoundVTable = nullptr;
 		}

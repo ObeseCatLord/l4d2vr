@@ -289,7 +289,7 @@ namespace
                 return nullptr;
             }
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -1230,7 +1230,7 @@ namespace
                 kVRConfigCommandName,
                 g_OriginalCachePrintSummaryCommand ? 1 : 0);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             Game::logMsg("[VR][WorldPose] failed to register client commands");
         }
@@ -1656,7 +1656,7 @@ namespace
             return reinterpret_cast<GetUserId>(target)(engineServer, entity);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return -1;
         }
@@ -1829,7 +1829,7 @@ namespace
             return true;
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outCommand = {};
             return false;
@@ -1886,7 +1886,7 @@ namespace
             return l4d2vr_client_command::Send(reinterpret_cast<NativeSend>(target), engineServer, entity, command);
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -2080,7 +2080,7 @@ namespace
             outAngles = player->GetAbsAngles();
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -2126,7 +2126,7 @@ namespace
             }
 #ifdef _MSC_VER
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outPlayer = nullptr;
             outUserID = -1;
@@ -2536,7 +2536,7 @@ namespace
             const auto fn = reinterpret_cast<Fn>((*reinterpret_cast<void***>(voiceServer))[1]);
             return fn(voiceServer, receiver, sender);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return true;
         }
@@ -2560,13 +2560,13 @@ namespace
     const void* ListenVtableEntry(const void* object, int slot)
     {
         __try { return object ? (*reinterpret_cast<const void* const* const*>(object))[slot] : nullptr; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        __except (l4d2vr_frame_perf::CountFault()) { return nullptr; }
     }
 
     const void* ListenVtable(const void* object)
     {
         __try { return object ? *reinterpret_cast<const void* const*>(object) : nullptr; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        __except (l4d2vr_frame_perf::CountFault()) { return nullptr; }
     }
 
     void* ListenNetChannelRaw(void* engineServer, int index)
@@ -2577,7 +2577,7 @@ namespace
             const auto fn = reinterpret_cast<Fn>((*reinterpret_cast<void***>(engineServer))[l4d2vr_netchan::kEngineServerGetPlayerNetInfoSlot]);
             return fn(engineServer, index);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+        __except (l4d2vr_frame_perf::CountFault()) { return nullptr; }
     }
 
     // 1 = written, 0 = the unreliable stream is full (dropped), -1 = fault.
@@ -2589,7 +2589,7 @@ namespace
             const auto fn = reinterpret_cast<Fn>((*reinterpret_cast<void***>(channel))[l4d2vr_netchan::kMsvcSendDataSlot]);
             return fn(channel, message, false) ? 1 : 0;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+        __except (l4d2vr_frame_perf::CountFault()) { return -1; }
     }
 
     int ListenStreamBitsRaw(void* channel, bool reliable)
@@ -2600,7 +2600,7 @@ namespace
             const auto fn = reinterpret_cast<Fn>((*reinterpret_cast<void***>(channel))[l4d2vr_netchan::kMsvcNumBitsWrittenSlot]);
             return fn(channel, reliable);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+        __except (l4d2vr_frame_perf::CountFault()) { return -1; }
     }
 
     int ListenTeamRaw(void* manager, edict_t* edict)
@@ -2614,7 +2614,7 @@ namespace
             const int team = reinterpret_cast<GetTeam>((*reinterpret_cast<void***>(info))[3])(info);
             return team >= 0 && team <= 3 ? team : -1;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+        __except (l4d2vr_frame_perf::CountFault()) { return -1; }
     }
 
     // server.dll "PlayerInfoManager002": GetPlayerInfo is slot 0, IPlayerInfo::GetTeamIndex slot 3.
@@ -3596,7 +3596,7 @@ char* Game::getNetworkName(uintptr_t* entity)
 
         return reinterpret_cast<char*>(*(clientClass + 0x8));
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return nullptr;
     }
@@ -3644,7 +3644,7 @@ namespace
             const char* const name = *reinterpret_cast<const char* const*>(clientClass + 8);
             return LooksLikeClientClassName(name) ? name : nullptr;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -3667,7 +3667,7 @@ namespace
             const char* const name = reinterpret_cast<const char*>(*(clientClass + 0x8));
             return LooksLikeClientClassName(name) ? name : nullptr;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -3705,7 +3705,7 @@ bool Game::ReadServerEdictIdentity(const edict_t* entity, int& index, unsigned& 
         return l4d2vr_edict::Identity(reinterpret_cast<NativeIndex>(m_Offsets->CBaseEntity_entindex.address)(object),
             entity->m_NetworkSerialNumber, static_cast<unsigned>(entity->m_fStateFlags), index, serial);
     }
-    __except (EXCEPTION_EXECUTE_HANDLER) { index = -1; serial = 0u; return false; }
+    __except (l4d2vr_frame_perf::CountFault()) { index = -1; serial = 0u; return false; }
 }
 
 int Game::FindRecvPropOffset(const char* networkName, const char* propName) const
@@ -3762,7 +3762,7 @@ bool Game::IsDualPistolWeapon(C_WeaponCSBase* weapon, int* clip) const
         return true;
     }
 #ifdef _MSC_VER
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #endif
 }
 
@@ -3890,7 +3890,7 @@ static void* GetVTableEntry(void* objectBase, size_t index)
         void** vtable = (object != nullptr) ? *object : nullptr;
         return (vtable != nullptr) ? vtable[index] : nullptr;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return nullptr;
     }
@@ -3908,7 +3908,7 @@ const char* Game::GetConVarNameFromPointer(const void* convar) const
         const SourceConCommandBase* base = reinterpret_cast<const SourceConCommandBase*>(convar);
         return (base && base->m_pszName) ? base->m_pszName : nullptr;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return nullptr;
     }
@@ -3925,7 +3925,7 @@ const char* Game::GetConVarNameFromIConVarPointer(const void* iconvar) const
         const SourceConCommandBase* base = reinterpret_cast<const SourceConCommandBase*>(bytes - sizeof(SourceConCommandBase));
         return (base && base->m_pszName) ? base->m_pszName : nullptr;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return nullptr;
     }
@@ -3994,7 +3994,7 @@ static int FindRecvPropOffsetSafe(void* baseClientDll, const char* networkName, 
             clientClass = clientClass->m_pNext;
         }
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return -1;
     }
@@ -4017,7 +4017,7 @@ int Game::GetConVarInt(const char* name, int fallback) const
     {
         return cvar->GetIntValue();
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return fallback;
     }
@@ -4033,7 +4033,7 @@ int Game::GetConVarIntDirect(const char* name, int fallback) const
     {
         return cvar->GetIntValueDirect();
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return fallback;
     }
@@ -4049,7 +4049,7 @@ float Game::GetConVarFloat(const char* name, float fallback) const
     {
         return cvar->GetFloatValue();
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return fallback;
     }
@@ -4065,7 +4065,7 @@ float Game::GetConVarFloatDirect(const char* name, float fallback) const
     {
         return cvar->GetFloatValueDirect();
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return fallback;
     }
@@ -4081,7 +4081,7 @@ static const char* TryGetConVarStringRaw(SourceConVar* cvar)
         const SourceConVar* parent = (cvar->m_pParent != nullptr) ? cvar->m_pParent : cvar;
         return parent->m_pszString;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return nullptr;
     }
@@ -4107,7 +4107,7 @@ int Game::GetConVarFlags(const char* name) const
     {
         return cvar->m_nFlags;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return -1;
     }
@@ -4122,7 +4122,7 @@ namespace
             SourceConVar* parent = (cvar->m_pParent != nullptr) ? cvar->m_pParent : cvar;
             return parent->m_nFlags;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return -1;
         }
@@ -4166,7 +4166,7 @@ bool Game::SetConVarFlags(const char* name, int flags) const
         cvar->m_nFlags = flags;
         return true;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return false;
     }
@@ -4187,7 +4187,7 @@ bool Game::SetConVarString(const char* name, const char* value) const
         EndConVarWritePermit();
         return true;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         EndConVarWritePermit();
         return false;
@@ -4213,7 +4213,7 @@ bool Game::SetConVarInt(const char* name, int value) const
         EndConVarWritePermit();
         return true;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         EndConVarWritePermit();
         return false;
@@ -4237,7 +4237,7 @@ bool Game::SetConVarFloat(const char* name, float value) const
         EndConVarWritePermit();
         return true;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         EndConVarWritePermit();
         return false;
@@ -4269,7 +4269,7 @@ int Game::GetEntityEffects(const C_BaseEntity* entity, int fallback) const
     {
         return *reinterpret_cast<const int*>(reinterpret_cast<const uint8_t*>(entity) + s_effectsOffset);
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return fallback;
     }

@@ -189,7 +189,7 @@ namespace
             *outDrawModelTarget = vtable[9];
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             *outRenderable = nullptr;
             *outShouldDrawTarget = nullptr;
@@ -261,7 +261,7 @@ namespace
                 *reinterpret_cast<const int*>(playerBytes + kObserverTargetOffset);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             *outState = HooksFirstPersonBodyLocalState{};
             return false;
@@ -343,7 +343,7 @@ namespace
                 *reinterpret_cast<const int*>(playerBytes + kHitboxSetOffset));
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             *outResult = 0;
             return false;
@@ -434,7 +434,7 @@ namespace
                 if (s_material)
                     s_material->IncrementReferenceCount();
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            __except (l4d2vr_frame_perf::CountFault())
             {
                 s_material = nullptr;
             }
@@ -482,14 +482,14 @@ namespace
             g_HolsterDrawScope.highlight = nullptr;
             return HooksHolsterDrawStatus::Drawn;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             g_HolsterDrawScope.renderable = nullptr;
             g_HolsterDrawScope.highlight = nullptr;
             if (Hooks::m_Game && Hooks::m_Game->m_ModelRender)
             {
                 __try { Hooks::m_Game->m_ModelRender->ForcedMaterialOverride(nullptr); }
-                __except (EXCEPTION_EXECUTE_HANDLER) {}
+                __except (l4d2vr_frame_perf::CountFault()) {}
             }
             return HooksHolsterDrawStatus::Exception;
         }
@@ -873,7 +873,7 @@ namespace
             if (activeWeapon)
                 activeWeaponRenderable = activeWeapon->GetClientRenderable();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             playerIndex = -1;
             activeWeaponRenderable = nullptr;
@@ -1033,7 +1033,7 @@ static bool TryGetLocalClientPlayerOrigin(Game* game, Vector& playerOrigin)
 	{
 		playerOrigin = localPlayer->GetAbsOrigin();
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		playerOrigin = {};
 		return false;
@@ -1374,7 +1374,7 @@ static bool IsLocalClientActiveWeapon(void* weapon)
 	{
 		return reinterpret_cast<void*>(localPlayer->GetActiveWeapon()) == weapon;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		return false;
 	}
@@ -1417,7 +1417,7 @@ static bool IsLocalServerActiveWeapon(void* weapon)
 	{
 		return reinterpret_cast<void*>(oGetActiveWep(Hooks::m_Game->m_CurrentUsercmdPlayer)) == weapon;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		return false;
 	}
@@ -1445,7 +1445,7 @@ static bool IsLocalClientUsingMountedWeapon()
 		const auto* base = reinterpret_cast<const uint8_t*>(localPlayer);
 		return base[VR::kUsingMountedGunOffset] != 0 || base[VR::kUsingMountedWeaponOffset] != 0;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		return false;
 	}
@@ -1503,7 +1503,7 @@ static GripGameplaySession ReadGripGameplaySession(VR* vr, Game* game)
         return state;
     }
 #ifdef _MSC_VER
-    __except (EXCEPTION_EXECUTE_HANDLER) { state = {}; state.blocked = 0x10000u; return state; }
+    __except (l4d2vr_frame_perf::CountFault()) { state = {}; state.blocked = 0x10000u; return state; }
 #endif
 }
 
@@ -1600,7 +1600,7 @@ static inline const char* DebugTextureName(ITexture* texture)
 		const char* name = texture->GetName();
 		return (name && *name) ? name : "<unnamed>";
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		return "<bad-texture>";
 	}
@@ -2033,7 +2033,7 @@ static inline void DebugTextureSize(ITexture* texture, int& width, int& height)
 		width = texture->GetMappingWidth();
 		height = texture->GetMappingHeight();
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		width = -1;
 		height = -1;
@@ -2056,7 +2056,7 @@ static inline void DebugTextureFullSize(ITexture* texture, int& mapW, int& mapH,
 		actualW = texture->GetActualWidth();
 		actualH = texture->GetActualHeight();
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		mapW = -1;
 		mapH = -1;
@@ -2076,7 +2076,7 @@ static inline void DebugRenderContextWindowSize(IMatRenderContext* context, int&
 	{
 		context->GetWindowSize(width, height);
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		width = -1;
 		height = -1;
@@ -2094,7 +2094,7 @@ static inline void DebugBackBufferDimensions(IMaterialSystem* materialSystem, in
 	{
 		materialSystem->GetBackBufferDimensions(width, height);
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		width = -1;
 		height = -1;
@@ -2182,7 +2182,7 @@ static inline bool DebugGetViewport(void* context, int& x, int& y, int& width, i
 		Hooks::hkGetViewport.fOriginal(context, x, y, width, height);
 		return true;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		x = -1;
 		y = -1;
@@ -2201,7 +2201,7 @@ static inline ITexture* DebugCurrentRenderTarget(IMatRenderContext* context)
 	{
 		return context->GetRenderTarget();
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		return nullptr;
 	}
@@ -2529,7 +2529,7 @@ static void TryLogHudUserMessagePayload(const char* type, void* msgData)
 	{
 		LogHudUserMessagePayload(type, msgData);
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		Game::logMsg("[HUDChat][%s] decode fault", type ? type : "Unknown");
 	}

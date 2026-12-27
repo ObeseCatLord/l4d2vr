@@ -115,7 +115,7 @@ namespace
                 }
             }
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
         }
         return nullptr;

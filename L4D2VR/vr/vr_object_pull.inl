@@ -159,7 +159,7 @@ namespace
         {
             outVtable = *reinterpret_cast<void* const*>(entity);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outVtable = nullptr;
         }
@@ -179,7 +179,7 @@ namespace
         {
             outOrigin = entity->GetAbsOrigin();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outOrigin = {};
             return false;
@@ -225,7 +225,7 @@ namespace
             origin = entity->GetAbsOrigin();
             angles = entity->GetAbsAngles();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -455,7 +455,7 @@ namespace
         {
             return std::clamp(vr->m_Game->m_ClientEntityList->GetHighestEntityIndex(), 0, 2047);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return 0;
         }
@@ -474,7 +474,7 @@ namespace
             return static_cast<C_BaseEntity*>(
                 vr->m_Game->m_ClientEntityList->GetClientEntity(entityIndex));
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -550,7 +550,7 @@ namespace
                 reinterpret_cast<uintptr_t*>(entity));
             return ObjectPullCopyClassName(className, destination, capacity);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             destination[0] = '\0';
             return false;
@@ -600,7 +600,7 @@ namespace
             const char* modelName = vr->m_Game->m_ModelInfo->GetModelName(model);
             return ObjectPullCopyClassName(modelName, destination, capacity);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             destination[0] = '\0';
             return false;
@@ -1052,7 +1052,7 @@ namespace
                 base + kObjectPullGlowRangeMinOffset);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -1106,7 +1106,7 @@ namespace
             setGlowType(glowProperty, glowType);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }

@@ -5,22 +5,22 @@ namespace
     static inline bool VR_TryReadU8(const unsigned char* base, int off, unsigned char& out)
     {
         __try { out = *reinterpret_cast<const unsigned char*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0; return false; }
     }
     static inline bool VR_TryReadI32(const unsigned char* base, int off, int& out)
     {
         __try { out = *reinterpret_cast<const int*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0; return false; }
     }
     static inline bool VR_TryReadU32(const unsigned char* base, int off, uint32_t& out)
     {
         __try { out = *reinterpret_cast<const uint32_t*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0u; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0u; return false; }
     }
     static inline bool VR_TryReadF32(const unsigned char* base, int off, float& out)
     {
         __try { out = *reinterpret_cast<const float*>(base + off); return true; }
-        __except (EXCEPTION_EXECUTE_HANDLER) { out = 0.0f; return false; }
+        __except (l4d2vr_frame_perf::CountFault()) { out = 0.0f; return false; }
     }
 
     static inline int VR_GetHighestClientEntityIndexSafe(IClientEntityList* entityList)
@@ -33,7 +33,7 @@ namespace
         {
             return entityList->GetHighestEntityIndex();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return -1;
         }
@@ -52,7 +52,7 @@ namespace
         {
             return static_cast<C_BaseEntity*>(entityList->GetClientEntity(entityIndex));
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -111,7 +111,7 @@ namespace
             engineTrace->TraceRay(ray, mask, filter, &out);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             // Fail closed (no hit) rather than crash the game when entity memory is transient.
             out.fraction = 1.0f;
@@ -450,7 +450,7 @@ namespace
             flags.isPlayer = mutableEntity->IsPlayer() != nullptr;
             return flags;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return {};
         }
@@ -479,7 +479,7 @@ namespace
             out = const_cast<C_BaseEntity*>(entity)->GetAbsOrigin();
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -537,7 +537,7 @@ namespace
         {
             return createParticleEffect(particleProperty, particleName, attachType, attachment, originOffset, 0);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -557,7 +557,7 @@ namespace
         {
             stopParticleEffect(particleProperty, effect);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
         }
     }
@@ -585,7 +585,7 @@ namespace
             setControlPoint(effect, controlPoint, position);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -611,7 +611,7 @@ namespace
             setForward(effect, controlPoint, normalizedForward);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -1583,7 +1583,7 @@ bool VR::UpdateFriendlyFireAimHit(C_BasePlayer* localPlayer)
                 m_Game->m_EngineTrace->TraceRay(ray, mask, filter, &out);
                 return true;
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            __except (l4d2vr_frame_perf::CountFault())
             {
                 // Fail closed (no hit) rather than crash the game.
                 out.fraction = 1.0f;
@@ -2540,17 +2540,17 @@ bool VR::GetAimTeammateHudInfo(int& outPlayerIndex, int& outPercent, char* outNa
     auto TryReadU8 = [](const unsigned char* base, int off, unsigned char& out) -> bool
         {
             __try { out = *reinterpret_cast<const unsigned char*>(base + off); return true; }
-            __except (EXCEPTION_EXECUTE_HANDLER) { out = 0; return false; }
+            __except (l4d2vr_frame_perf::CountFault()) { out = 0; return false; }
         };
     auto TryReadInt = [](const unsigned char* base, int off, int& out) -> bool
         {
             __try { out = *reinterpret_cast<const int*>(base + off); return true; }
-            __except (EXCEPTION_EXECUTE_HANDLER) { out = 0; return false; }
+            __except (l4d2vr_frame_perf::CountFault()) { out = 0; return false; }
         };
     auto TryReadFloat = [](const unsigned char* base, int off, float& out) -> bool
         {
             __try { out = *reinterpret_cast<const float*>(base + off); return true; }
-            __except (EXCEPTION_EXECUTE_HANDLER) { out = 0.0f; return false; }
+            __except (l4d2vr_frame_perf::CountFault()) { out = 0.0f; return false; }
         };
 
     unsigned char lifeState = 0;
@@ -2769,7 +2769,7 @@ bool VR::GetHandAimViewAngles(bool leftHand, const Vector& eyePosition, QAngle& 
         if (trace.fraction < 1.0f && trace.fraction > 0.0f)
             target = trace.endpos;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
     }
     const Vector toTarget = target - eyePosition;
@@ -4304,7 +4304,7 @@ static bool VR_GrenadeArcTraceSegment(Game* game, C_BasePlayer* localPlayer, con
         end = trace.endpos;
         return true;
     }
-    __except (EXCEPTION_EXECUTE_HANDLER)
+    __except (l4d2vr_frame_perf::CountFault())
     {
         return false;
     }

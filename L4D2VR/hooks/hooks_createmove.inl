@@ -24,7 +24,7 @@ static bool IsClientAttachedToLadder(Game* game, C_BasePlayer* player)
     if (offset <= 0) return false;
 #ifdef _MSC_VER
     __try { return ReadNetvar<uint8_t>(player, offset) == 9u; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __except (l4d2vr_frame_perf::CountFault()) { return false; }
 #else
     return ReadNetvar<uint8_t>(player, offset) == 9u;
 #endif

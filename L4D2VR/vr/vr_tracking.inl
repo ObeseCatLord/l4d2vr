@@ -12,7 +12,7 @@ namespace
         {
             return static_cast<C_BaseEntity*>(entityList->GetClientEntity(entityIndex));
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return nullptr;
         }
@@ -32,7 +32,7 @@ namespace
         {
             return engineClient->GetPlayerInfo(entityIndex, &playerInfo);
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }
@@ -54,7 +54,7 @@ namespace
                 reinterpret_cast<const unsigned char*>(entity) + VR::kTeamNumOffset);
             return true;
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             outTeam = 0;
             return false;
@@ -77,7 +77,7 @@ namespace
         {
             outOrigin = entity->GetAbsOrigin();
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        __except (l4d2vr_frame_perf::CountFault())
         {
             return false;
         }

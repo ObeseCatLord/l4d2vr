@@ -389,7 +389,7 @@ namespace
 			using GetIntValueFn = int(__thiscall*)(void*);
 			return reinterpret_cast<GetIntValueFn>(vtable[26])(var);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return fallback;
 		}
@@ -414,7 +414,7 @@ namespace
 			using GetFloatValueFn = float(__thiscall*)(void*);
 			return reinterpret_cast<GetFloatValueFn>(vtable[27])(var);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return fallback;
 		}
@@ -438,7 +438,7 @@ namespace
 			using GetTextureValueFn = ITexture* (__thiscall*)(void*);
 			return reinterpret_cast<GetTextureValueFn>(vtable[0])(var);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			return nullptr;
 		}
@@ -843,7 +843,7 @@ float4 main(float2 uv : TEXCOORD0) : COLOR0
 						copy1 = getCopy(g_NekoPostProbeState.context, 1);
 					}
 				}
-				__except (EXCEPTION_EXECUTE_HANDLER)
+				__except (l4d2vr_frame_perf::CountFault())
 				{
 					currentRt = nullptr;
 					copy0 = nullptr;
@@ -1133,7 +1133,7 @@ void* __fastcall Hooks::dFirstPersonBodyRenderableGetModel(void* ecx, void* edx)
 		lifeState = *(playerBytes + kLifeStateOffset);
 		incapacitated = *(playerBytes + 0x1EA9) != 0;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		return originalModel;
 	}
@@ -1148,7 +1148,7 @@ void* __fastcall Hooks::dFirstPersonBodyRenderableGetModel(void* ecx, void* edx)
 	{
 		indexedModel = m_Game->m_ModelInfo->GetModel(static_cast<int>(modelIndex));
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		indexedModel = nullptr;
 	}
@@ -1349,7 +1349,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 			if (shader && *shader)
 				strncpy_s(shaderName, shader, _TRUNCATE);
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			strcpy_s(materialName, "<bad-material>");
 			strcpy_s(shaderName, "<bad-shader>");
@@ -1494,7 +1494,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 				beforeCopy1 = getCopy(context, 1);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			beforeRt = nullptr;
 			beforeCopy0 = nullptr;
@@ -1599,7 +1599,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 				takeoverTargetCleared = true;
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			takeoverApplied = false;
 			if (takeoverDevice)
@@ -1930,7 +1930,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 				}
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			// Keep any successfully-completed rebind flags intact so the cleanup
 			// below can restore state even if the other rebind faults midway.
@@ -2049,7 +2049,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 					takeoverPreviousBaseTexture);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			static std::atomic<bool> s_loggedBaseTextureRestoreFault{ false };
 			if (!s_loggedBaseTextureRestoreFault.exchange(
@@ -2082,7 +2082,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 					takeoverPreviousBloomEnable);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			static std::atomic<bool> s_loggedBloomEnableRestoreFault{ false };
 			if (!s_loggedBloomEnableRestoreFault.exchange(
@@ -2109,7 +2109,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 					0);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			static std::atomic<bool> s_loggedFramebufferCopyRestoreFault{ false };
 			if (!s_loggedFramebufferCopyRestoreFault.exchange(
@@ -2135,7 +2135,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 					takeoverPreviousFramebufferTexture);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			static std::atomic<bool> s_loggedFramebufferTextureRestoreFault{ false };
 			if (!s_loggedFramebufferTextureRestoreFault.exchange(
@@ -2162,7 +2162,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 						takeoverPreviousNekoBloom);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			static std::atomic<bool> s_loggedNekoBloomRestoreFault{ false };
 			if (!s_loggedNekoBloomRestoreFault.exchange(
@@ -2211,7 +2211,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 					takeoverPreviousVpH);
 			}
 		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
+		__except (l4d2vr_frame_perf::CountFault())
 		{
 			static std::atomic<bool> s_loggedRestoreFault{ false };
 			if (!s_loggedRestoreFault.exchange(true, std::memory_order_acq_rel))
@@ -2317,7 +2317,7 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 			afterCopy1 = getCopy(context, 1);
 		}
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (l4d2vr_frame_perf::CountFault())
 	{
 		afterRt = nullptr;
 		afterCopy0 = nullptr;

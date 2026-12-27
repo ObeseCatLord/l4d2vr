@@ -231,6 +231,14 @@ CHANGES = [
     "2.0.15 (Physical, hosting a game): squeezing an item with the empty hand picks up the item at the hand, not the one your head is looking at.",
     "2.0.15 (Physical, GripToggle=false): after drawing with the free hand, letting go near the body puts the item back in its holster again.",
     "2.0.15: always-on, log-only ownership checks ([VR][Invariant] lines) name a broken rule in the log (an item changing hands, an unanswered draw, a drop request); the in-game self-test's own setup shortcuts are not reported.",
+    "2.0.16 (Physical, hosting a game): squeezing a weapon or item in the world with the empty hand now looks for the item at the hand itself, at any arm's length; it used to find nothing.",
+    "2.0.16 (Physical): the muzzle wall block no longer swallows single shots: the barrel has to be in a wall for 80 ms, loose items, bodies and debris do not count, and a hand only counts as behind a wall when it really is.",
+    "2.0.16 (Physical): dual pistols put away on the hip leave both hands empty: the left hand can draw, the triggers no longer turn your view, and either hand takes the pair back.",
+    "2.0.16 (Physical): the pistol you get instead of an empty long gun lands in the hand that squeezed, and a pickup that found nothing no longer sends the next item to the wrong hand.",
+    "2.0.16 (Physical): your free hand can take a gun off the sling while its magazine is out; letting go of the foregrip by moving away ticks again.",
+    "2.0.16: weapon data is read once in the background (it could freeze the game for about a third of a second, with many addons longer).",
+    "2.0.16: the [VR][Perf] slow frame line in vrmod_log.txt now names what the frame waited for, including the graphics card, to find the slow third-person views.",
+    "2.0.16 (dedicated server plugin): voice follows sv_alltalk, so opposing teams hear each other when it is on.",
 ]
 
 

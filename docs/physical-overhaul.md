@@ -228,8 +228,9 @@ Classic mode is unchanged.
   loaded magazine is in (Pavlov's MagBoltRelease); a locked slide is drawn back while it waits. The MP5 and military
   sniper (Pavlov's HK guns, `bBoltLockManual`) can be racked with the magazine out: let go past the cock point and the
   handle locks open; after the fresh magazine, take and let go of it or press the release.
-- **Gun inside a wall** (`MuzzleWallBlockEnabled`): the line from the eye to the gun hand and on to the muzzle must be
-  clear of the world, doors, props and glass (not players, infected or fences). Otherwise the trigger clicks dry, the
+- **Gun inside a wall** (`MuzzleWallBlockEnabled`): a gun whose barrel has been in the world, a door, a solid prop or
+  glass for 80 ms (not players, infected, bodies, loose items, debris or fences), or whose hand is really on the far
+  side of a wall (the eye sees neither the hand nor anything 10 cm around it), does not fire. The trigger clicks dry, the
   gun hand pulses after 0.5 s and every 0.75 s, and the scope shows nothing. The client only holds back the attack
   button, so the server sees an ordinary usercmd and nobody shoots through walls.
 - **Scopes:** no picture stabilisation by default (`ScopeStabilizationEnabled=false`; Classic keeps it on), the

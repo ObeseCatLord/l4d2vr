@@ -91,7 +91,7 @@ class LaunchOptionsTests(unittest.TestCase):
     def test_remove_strips_the_wrapper(self):
         out = vanilla.with_wrapper(launchopts.merge_launch_options("-novid")[0], self.WRAPPER)
         self.assertEqual(launchopts.strip_launch_options(out), "-novid")
-        self.assertFalse(vanilla.has_wrapper(vanilla.without_wrapper(out)))
+        self.assertFalse(vanilla.has_wrapper(launchopts.strip_launch_options(out)))
 
     def test_has_insecure(self):
         self.assertTrue(vanilla.has_insecure("-novid -insecure"))
@@ -157,7 +157,24 @@ class WindowsRenameTests(Temp):
         vanilla.disable_mod_files(self.game, self.state, log=lambda _m: None)
         self.assertIsNone(vanilla.auto_restore(self.state, lambda: True, log=lambda _m: None))
         self.assertFalse((self.game / "d3d9.dll").exists())
-        self.assertTrue(vanilla.auto_restore(self.state, lambda: False, log=lambda _m: None).complete)
+        later = time.time() + vanilla.RESTORE_GRACE_SECONDS + 1
+        self.assertTrue(vanilla.auto_restore(self.state, lambda: False, log=lambda _m: None, now=later).complete)
+        self.assertTrue((self.game / "d3d9.dll").exists())
+
+    def test_auto_restore_never_races_a_starting_game(self):
+        # The game is not running YET: putting the mod back now would start the
+        # hooked game without -insecure.
+        vanilla.disable_mod_files(self.game, self.state, log=lambda _m: None)
+        self.assertIsNone(vanilla.auto_restore(self.state, lambda: False, log=lambda _m: None))
+        self.assertFalse((self.game / "d3d9.dll").exists())
+        # A second press later renews the grace period.
+        state = vanilla.pending_restore(self.state)
+        state["started"] -= vanilla.RESTORE_GRACE_SECONDS + 5
+        vanilla.atomic_write_json(vanilla._state_path(self.state), state)
+        vanilla.disable_mod_files(self.game, self.state, log=lambda _m: None)
+        self.assertIsNone(vanilla.auto_restore(self.state, lambda: False, log=lambda _m: None))
+        # Asking for the mod restores at once.
+        vanilla.prepare_vr_launch(windows=True, state_dir=self.state, game_running=lambda: False, log=lambda _m: None)
         self.assertTrue((self.game / "d3d9.dll").exists())
 
     def test_existing_off_file_refuses(self):

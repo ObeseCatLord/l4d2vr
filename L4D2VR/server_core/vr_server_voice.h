@@ -266,7 +266,8 @@ namespace l4d2vr_voice_server
                 for (const QueuedFrame& q : c.queue) all |= q.listeners;
                 for (int r = 1; r <= m_ClientMax; ++r)
                 {
-                    if (!(all & PlayerBit(r)) || !host.Connected(r)) continue;
+                    // A slot that changed hands since the frame was queued has not said hello.
+                    if (!(all & PlayerBit(r)) || !m_Clients[static_cast<std::size_t>(r)].unreliable || !host.Connected(r)) continue;
                     FlushTo(host, t, c, r, now, spent[static_cast<std::size_t>(r)]);
                 }
                 c.lastFlushed = c.queue.back();
@@ -358,6 +359,7 @@ namespace l4d2vr_voice_server
                 // Opt out: the session ends, the rate limits stay.
                 c.hello = false;
                 c.flags = 0u;
+                c.unreliable = false;
                 c.queue.clear();
                 BroadcastPeersIfChanged(host);
                 return;

@@ -107,7 +107,7 @@ namespace
         return out;
     }
 
-    void LogShareRun(LogShareSnapshot snap)
+    void LogShareCollect(const LogShareSnapshot& snap)
     {
         namespace ls = l4d2vr_logshare;
         const std::filesystem::path root = LogShareGameRoot();
@@ -179,6 +179,27 @@ namespace
             ShellExecuteW(nullptr, L"open", result.folder.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             if (SUCCEEDED(co))
                 CoUninitialize();
+        }
+    }
+
+    // The worker thread is detached: an exception leaving it (out of memory for
+    // a large log, an unreadable path) would end the game.
+    void LogShareRun(LogShareSnapshot snap)
+    {
+        std::string error;
+        try { LogShareCollect(snap); }
+        catch (const std::exception& e) { error = e.what(); if (error.empty()) error = "unknown error"; }
+        catch (...) { error = "unknown error"; }
+        if (!error.empty())
+        {
+            Game::logMsg("[VR][LogShare] failed: %s", error.c_str());
+            try
+            {
+                std::lock_guard<std::mutex> lock(g_LogShareMutex);
+                g_LogShareMenuStatus = "Saving the logs failed: " + error;
+                g_LogShareConsoleLines.push_back("[L4D2VR] Saving the logs failed: " + error);
+            }
+            catch (...) {}
         }
         g_LogShareBusy.store(false, std::memory_order_release);
     }

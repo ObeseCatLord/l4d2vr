@@ -1611,6 +1611,17 @@ static void TestRelayTransport()
     h.pending[4] = 200;
     Run(relay, h, 1, { "l4d2vr_voice_up", FrameText(32) });
     Check(h.Count(h.reliable, 4, "l4d2vr_voice_rx") == queued4 + 1);
+    // 2.0.16: a frame queued for a listener whose slot changed hands (or that
+    // opted out) before the flush goes to nobody: the new client said no hello.
+    h.unreliableFails = false;
+    h.now += 1000u;
+    relay.Flush(h);
+    h.unreliable[2].clear();
+    h.reliable[2].clear();
+    Run(relay, h, 1, { "l4d2vr_voice_up", FrameText(40) });
+    relay.Reset(h, 2);
+    relay.Flush(h);
+    Check(h.unreliable[2].empty() && h.Count(h.reliable, 2, "l4d2vr_voice_rx") == 0);
 }
 
 int main()

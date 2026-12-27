@@ -49,6 +49,11 @@ OFF_SUFFIX = ".l4d2vr-off"
 # mod installs only matters once d3d9.dll is loaded.
 WINDOWS_MOD_FILES = ("d3d9.dll", "openxr_loader.dll")
 VANILLA_WINDOW_SECONDS = 600
+# Windows: Steam needs a while to start the game after "Play without the mod"
+# (updates, cloud sync, the launch dialog). Putting the mod back in that gap
+# would start the hooked game WITHOUT -insecure, so auto_restore waits this
+# long unless the player asks for the mod (a VR launch, "Restore the mod").
+RESTORE_GRACE_SECONDS = 600
 
 EXPLANATION = (
     "The VR mod hooks the game (it is a d3d9.dll loaded into Left 4 Dead 2), so it always needs the "
@@ -135,15 +140,6 @@ def with_wrapper(options: str, wrapper: Path) -> str:
     return ((head + " ") if head else "") + token + " %command%" + suffix
 
 
-def without_wrapper(options: str) -> str:
-    if "%command%" not in (options or ""):
-        return options or ""
-    prefix, _, suffix = options.partition("%command%")
-    kept = [word for word in prefix.split() if not is_wrapper_token(word.strip("'\""))]
-    head = " ".join(kept)
-    return ((head + " ") if head else "") + "%command%" + suffix
-
-
 def has_wrapper(options: str) -> bool:
     if "%command%" not in (options or ""):
         return False
@@ -221,6 +217,9 @@ def disable_mod_files(game_dir: Path, state_dir: Path, *, dry_run: bool = False,
     if os.path.normcase(str(state.get("game_dir", ""))) != os.path.normcase(str(game_dir)):
         raise InstallerError("Mod files of another game folder are still switched off: restore them first "
                              f"({state.get('game_dir')}).")
+    state["started"] = int(time.time())   # every press starts a new grace period (auto_restore)
+    if not dry_run and state["renamed"]:
+        atomic_write_json(_state_path(state_dir), state)
     done = []
     for name in WINDOWS_MOD_FILES:
         source = resolve_ci(game_dir, name)
@@ -355,10 +354,21 @@ def prepare_vr_launch(*, windows: bool, state_dir: Path, game_running: Callable[
         write_mode(state_dir, "vr")
 
 
-def auto_restore(state_dir: Path, game_running: Callable[[], bool], log: Log = print) -> Optional[RestoreResult]:
+def auto_restore(state_dir: Path, game_running: Callable[[], bool], log: Log = print,
+                 now: Optional[float] = None) -> Optional[RestoreResult]:
     """Installer start-up: undo a VAC-safe launch once the game has closed
-    (also after a crash or a reboot in between)."""
-    if not pending_restore(state_dir) or game_running():
+    (also after a crash or a reboot in between). Never within
+    RESTORE_GRACE_SECONDS of the launch: the game may still be starting."""
+    state = pending_restore(state_dir)
+    if not state or game_running():
+        return None
+    try:
+        age = (now if now is not None else time.time()) - float(state.get("started", 0))
+    except (TypeError, ValueError):
+        age = RESTORE_GRACE_SECONDS
+    if 0 <= age < RESTORE_GRACE_SECONDS:
+        log("Left 4 Dead 2 was started without the mod a moment ago: the mod stays switched off for now. "
+            "Launch VR from the installer or use 'Restore the mod' to put it back right away.")
         return None
     log("Putting the mod back after a launch without it ...")
     return restore_mod_files(state_dir, log=log)

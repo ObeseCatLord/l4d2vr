@@ -224,8 +224,7 @@ namespace l4d2vr_logshare
         std::string out;
         out += "L4D2VR logs for a bug report (" + folderName + ")\n\n";
         out += "Send the file " + folderName + ".zip (next to this folder) or this whole folder to whoever\n";
-        out += "asked for your logs, or attach it to an issue at https://github.com/ObeseCatLord/l4d2vr/issues,\n";
-        out += "and say what happened and roughly when (the logs have the time of every line).\n\n";
+        out += "asked for your logs, and say what happened and roughly when (the logs have the time of every line).\n\n";
         out += "What is inside:\n";
         auto describe = [](const std::string& name) -> const char*
             {

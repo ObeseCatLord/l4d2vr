@@ -583,7 +583,8 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
                 core == ((l4d2vr_features::kPreDualMagTxnMask | voice) & ~l4d2vr_features::ShotgunPattern) ||
                 core == (l4d2vr_features::kPreHandThrowMask | voice) ||
                 core == l4d2vr_features::kListenHostMask ||
-                core == (l4d2vr_features::kListenHostMask | l4d2vr_features::HandThrow)), detail);
+                // The listen host adds HandThrow and StickyReloadGate when their hooks resolved.
+                (core & ~(l4d2vr_features::HandThrow | l4d2vr_features::StickyReloadGate)) == l4d2vr_features::kListenHostMask), detail);
         return true;
     }
 

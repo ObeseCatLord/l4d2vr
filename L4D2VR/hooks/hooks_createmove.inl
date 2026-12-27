@@ -128,7 +128,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
     auto synchronizeGripSession = [&]()
     {
         const auto session = ReadGripGameplaySession(m_VR, m_Game);
-        s_weaponGripRelease.ObserveSession(session.gameplay, session.weapon);
+        s_weaponGripRelease.ObserveSession(session.gameplay, session.itemTag);
         if (!session.gameplay)
         {
             if (m_VR) m_VR->CancelMeleeMotion();

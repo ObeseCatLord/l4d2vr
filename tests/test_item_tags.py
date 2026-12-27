@@ -32,8 +32,11 @@ class ItemTags(unittest.TestCase):
     def test_the_grip_latch_gets_tags(self):
         text = self.read("hooks/hooks_createmove.inl")
         self.assertIn("const uintptr_t activeWeaponTag = VR::ItemTag(activeWeapon);", text)
-        self.assertIn("s_weaponGripRelease.ObserveSession(session.gameplay, session.weapon);", text)
-        self.assertIn("state.weapon = VR::ItemTag(player->GetActiveWeapon());", self.read("hooks.cpp"))
+        self.assertIn("s_weaponGripRelease.ObserveSession(session.gameplay, session.itemTag);", text)
+        hooks = self.read("hooks.cpp")
+        self.assertIn("state.itemTag = VR::ItemTag(activeWeapon);", hooks)
+        # Shot poses and muzzles are keyed by the address.
+        self.assertIn("state.weapon = reinterpret_cast<uintptr_t>(activeWeapon);", hooks)
 
 
 if __name__ == "__main__":

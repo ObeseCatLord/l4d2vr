@@ -1458,7 +1458,8 @@ static bool IsLocalClientUsingMountedWeapon()
 struct GripGameplaySession
 {
     uintptr_t owner = 0u;
-    uintptr_t weapon = 0u;
+    uintptr_t weapon = 0u;    // its address: shot poses and muzzles are keyed by it
+    uintptr_t itemTag = 0u;   // its name in the ownership code (VR::ItemTag)
     bool liveInventory = false;
     bool gameplay = false;
     unsigned blocked = 0u;
@@ -1482,7 +1483,9 @@ static GripGameplaySession ReadGripGameplaySession(VR* vr, Game* game)
         state.owner = reinterpret_cast<uintptr_t>(player);
         if (local.team != 2 || local.lifeState != 0 || local.observerMode != 0) state.blocked |= 8u;
         if (local.incapacitated) state.blocked |= 16u;
-        state.weapon = VR::ItemTag(player->GetActiveWeapon());   // the name the grip latch knows it by
+        C_BaseCombatWeapon* const activeWeapon = player->GetActiveWeapon();
+        state.weapon = reinterpret_cast<uintptr_t>(activeWeapon);
+        state.itemTag = VR::ItemTag(activeWeapon);
         state.liveInventory = state.blocked == 0u && state.weapon != 0u;
         if (!state.weapon) state.blocked |= 0x8000u;
         if ((local.flags & (1 << 5)) != 0) state.blocked |= 32u;

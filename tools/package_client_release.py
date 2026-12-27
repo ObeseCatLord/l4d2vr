@@ -245,6 +245,7 @@ CHANGES = [
     "2.0.16: the item you hold stays in the same hand when the next map loads.",
     "2.0.16: the crosshair, the aim line and the scope picture are updated every frame; the grenade arc is drawn with the right proportions on headsets with unusual screens; a slow frame during a recentre no longer turns or moves you.",
     "2.0.16: settings changed while playing with multicore rendering are always applied; desktop players send nothing but the game's own data until the server says it has this mod.",
+    "2.0.16 (Physical): a scoped rifle in the left hand has its lens inside the scope again, and left-held guns hit where their drawn sights point.",
     "2.0.16 (dedicated server plugin): voice follows sv_alltalk, so opposing teams hear each other when it is on.",
 ]
 

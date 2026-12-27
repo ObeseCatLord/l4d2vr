@@ -188,8 +188,33 @@ static void TestControllerPlaneMirrorsHoldTurn()
     CHECK(NearMat(mirrored, expected));
 }
 
+// 2.0.16: a left-held gun's scope lens moves to the other side of the plane
+// with the drawn gun, facing the same way, and its picture stays unmirrored.
+static void TestLensFollowsTheDrawnGun()
+{
+    const float p[3] = { 5.0f, 0.0f, 0.0f }, n[3] = { 0.0f, 1.0f, 0.0f };   // gun along x, its plane y = 0
+    Mat34 mirror{};
+    CHECK(Reflection(p, n, mirror));
+    const float center[3] = { 10.0f, 1.5f, 3.0f };
+    const float axes[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };   // forward, right, up
+    float c[3]{}, out[3][3]{};
+    TransformPoint(mirror, center, c);
+    CHECK(Near(c[0], 10.0f) && Near(c[1], -1.5f) && Near(c[2], 3.0f));
+    for (int a = 0; a < 3; ++a)
+    {
+        const float tip[3] = { center[0] + axes[a][0], center[1] + axes[a][1], center[2] + axes[a][2] };
+        float q[3]{};
+        TransformPoint(mirror, tip, q);
+        for (int i = 0; i < 3; ++i)
+            out[a][i] = (a == 1 ? -1.0f : 1.0f) * (q[i] - c[i]);
+        for (int i = 0; i < 3; ++i)
+            CHECK(Near(out[a][i], axes[a][i]));
+    }
+}
+
 int main()
 {
+    TestLensFollowsTheDrawnGun();
     TestControllerPlaneMirrorsHoldTurn();
     TestReflectionBasics();
     TestGunHand();

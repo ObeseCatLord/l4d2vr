@@ -917,7 +917,7 @@ namespace
         ClearRenderTargetColorForMenuTransition(vr, ctx, vr->m_HUDTexture, 0, 0, 0);
 
         ClearRenderTargetColorForMenuTransition(vr, ctx, vr->m_ScopeTexture,
-            static_cast<int>(vr->m_ScopeRTTSize), static_cast<int>(vr->m_ScopeRTTSize), 255);
+            vr->ScopeTexturePixels(), vr->ScopeTexturePixels(), 255);
         vr->m_QueuedScopeLensPostProcessPending.store(0, std::memory_order_release);
         vr->m_ScopeLensOverlayReady.store(0, std::memory_order_release);
         ClearRenderTargetColorForMenuTransition(vr, ctx, vr->m_BlankTexture, 0, 0, 255);
@@ -2515,6 +2515,8 @@ void VR::CreateVRTextures()
             IMAGE_FORMAT_BGRA8888,
             MATERIAL_RT_DEPTH_SEPARATE,
             TEXTUREFLAGS_NOMIP);
+        m_ScopeRTTActualSize = m_ScopeTexture && m_ScopeTexture->GetActualWidth() > 0
+            ? m_ScopeTexture->GetActualWidth() : m_ScopeRTTSize;
     }
 
 
@@ -2575,6 +2577,8 @@ void VR::EnsureOpticsRTTTextures()
             IMAGE_FORMAT_BGRA8888,
             MATERIAL_RT_DEPTH_SEPARATE,
             TEXTUREFLAGS_NOMIP);
+        m_ScopeRTTActualSize = m_ScopeTexture && m_ScopeTexture->GetActualWidth() > 0
+            ? m_ScopeTexture->GetActualWidth() : m_ScopeRTTSize;
     }
 
 
@@ -4498,12 +4502,8 @@ void VR::SubmitVRTextures()
         l4d2vr_backend::Overlay()->HideOverlay(overlay);
 
     // Scope overlay independent of HUD cursor mode
-    if (m_ScopeTexture && m_ScopeEnabled && !IsPhysicalScopeMode())
+    if (m_ScopeTexture && m_ScopeEnabled && !IsPhysicalScopeMode() && !LegacyScopeHidden())
     {
-        const bool scopeOverlayTextureReady = applyScopeTexture(m_ScopeHandle);
-        const float alpha = IsScopeActive() ? 1.0f : std::clamp(m_ScopeOverlayIdleAlpha, 0.0f, 1.0f);
-        l4d2vr_backend::Overlay()->SetOverlayAlpha(m_ScopeHandle, alpha);
-
         vr::TrackedDeviceIndex_t leftControllerIndex = m_System->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_LeftHand);
         vr::TrackedDeviceIndex_t rightControllerIndex = m_System->GetTrackedDeviceIndexForControllerRole(vr::TrackedControllerRole_RightHand);
         if (ItemHandIsPhysicalLeft())
@@ -4517,10 +4517,16 @@ void VR::SubmitVRTextures()
         if (m_MouseModeEnabled || useThirdPersonBodyAnchor)
             UpdateScopeOverlayTransform();
 
-        const bool canShowScope = scopeOverlayTextureReady
-            && ShouldRenderScope()
+        // Decided before the texture is staged: every staged texture is copied
+        // on the spot, shown or not (2.0.16, the third-person stall).
+        const bool wantScope = ShouldRenderScope()
             && (m_MouseModeEnabled || useThirdPersonBodyAnchor || gunControllerIndex != vr::k_unTrackedDeviceIndexInvalid);
-        if (canShowScope)
+        if (wantScope)
+        {
+            const float alpha = IsScopeActive() ? 1.0f : std::clamp(m_ScopeOverlayIdleAlpha, 0.0f, 1.0f);
+            l4d2vr_backend::Overlay()->SetOverlayAlpha(m_ScopeHandle, alpha);
+        }
+        if (wantScope && applyScopeTexture(m_ScopeHandle))
             l4d2vr_backend::Overlay()->ShowOverlay(m_ScopeHandle);
         else
             l4d2vr_backend::Overlay()->HideOverlay(m_ScopeHandle);

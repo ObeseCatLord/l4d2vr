@@ -167,8 +167,20 @@ namespace l4d2vr_options_menu
     // Settings that only take effect after the game restarts.
     inline const char* const kRestartKeys[] = {
         "AntiAliasing", "AutoMatQueueMode", "BackgroundAudio", "ReShadeVRCompat", "VrRuntime",
-        "VrRecommendedVideoSettingsEnabled", "DesktopModeEnabled", "DesktopModeAuto", "ScopeRTTSize",
+        "VrRecommendedVideoSettingsEnabled", "DesktopModeEnabled", "DesktopModeAuto",
     };
+
+    // Settings that take effect when the next map loads (2.0.16: the scope
+    // picture keeps its size until then instead of being cropped).
+    inline const char* const kNextMapKeys[] = { "ScopeRTTSize" };
+
+    inline bool IsNextMapKey(const std::string& key)
+    {
+        for (const char* k : kNextMapKeys)
+            if (key == k)
+                return true;
+        return false;
+    }
 
     inline bool IsRestartKey(const std::string& key)
     {

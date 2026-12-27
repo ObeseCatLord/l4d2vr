@@ -275,6 +275,22 @@ namespace l4d2vr_openxr_overlay
         }
     }
 
+    // The memory of the staging buffer the CPU reads overlay pixels back from.
+    // The first host-visible type is usually write-combined: reading it is
+    // slower than cached memory by two orders of magnitude (200 ms for a
+    // 1024x1024 picture, 2.0.16). Cached and coherent first; the plain
+    // coherent one only when there is nothing else (coherent in both cases, so
+    // no flush or invalidate is needed). -1: none.
+    inline int PickStagingMemoryType(const uint32_t* propertyFlags, uint32_t count, uint32_t allowedBits)
+    {
+        constexpr uint32_t kVisible = 0x2u, kCoherent = 0x4u, kCached = 0x8u;   // VkMemoryPropertyFlagBits
+        for (const uint32_t want : { kVisible | kCoherent | kCached, kVisible | kCoherent })
+            for (uint32_t i = 0; i < count && i < 32u; ++i)
+                if ((allowedBits & (1u << i)) != 0u && (propertyFlags[i] & want) == want)
+                    return static_cast<int>(i);
+        return -1;
+    }
+
     // Mirrors a tightly packed 4-byte-per-pixel image in place.
     inline void FlipPixels(uint8_t* px, uint32_t width, uint32_t height, bool flipU, bool flipV)
     {

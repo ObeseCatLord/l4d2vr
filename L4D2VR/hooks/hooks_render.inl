@@ -5830,10 +5830,10 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 		scopeView.y = 0;
 		scopeView.m_nUnscaledX = 0;
 		scopeView.m_nUnscaledY = 0;
-		scopeView.width = m_VR->m_ScopeRTTSize;
-		scopeView.m_nUnscaledWidth = m_VR->m_ScopeRTTSize;
-		scopeView.height = m_VR->m_ScopeRTTSize;
-		scopeView.m_nUnscaledHeight = m_VR->m_ScopeRTTSize;
+		scopeView.width = m_VR->ScopeTexturePixels();
+		scopeView.m_nUnscaledWidth = m_VR->ScopeTexturePixels();
+		scopeView.height = m_VR->ScopeTexturePixels();
+		scopeView.m_nUnscaledHeight = m_VR->ScopeTexturePixels();
 		const bool thirdPersonFrontViewScope =
 			m_VR->m_ThirdPersonFrontViewEnabled && m_VR->m_IsThirdPersonCamera;
 		scopeView.fov = thirdPersonFrontViewScope
@@ -5857,7 +5857,7 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 		m_VR->m_ScopeRenderingPass = true;
 
 		renderToTexture_SetRT(m_VR->m_ScopeTexture,
-			m_VR->m_ScopeRTTSize, m_VR->m_ScopeRTTSize,
+			m_VR->ScopeTexturePixels(), m_VR->ScopeTexturePixels(),
 			scopeAngles, scopeView, hudScope, HooksNekoPostPass::Scope,
 			physicalScopeMode ? &physicalScope : nullptr);
 		m_VR->m_ScopeRenderingPass = false;

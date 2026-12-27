@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include <Windows.h>
+#include "../L4D2VR/vr_frame_perf.h"
 #include <algorithm>
 #include <array>
 #include <atomic>

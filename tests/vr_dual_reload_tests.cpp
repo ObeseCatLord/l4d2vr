@@ -220,6 +220,76 @@ int main()
         TakeBack(rig);
     }
 
+    // ---- 2.0.16 (DP1): the game's own reload still runs: the guns part when its rounds are in --------
+    {
+        Rig rig;
+        rig.in.roundsRight = 3; rig.in.roundsLeft = 4;
+        EjectAndStack(rig, 1);
+        GrabAndSeat(rig);
+        rig.in.roundsPending = true;
+        rig.machine.Commit(15, 15);
+        CHECK(rig.machine.GetStage() == Stage::Ready);
+        V3 target = rig.in.hands[0].position;
+        target.x -= 0.07f;
+        rig.Move(1, target, 10);
+        rig.in.hands[1].grip = true;
+        const unsigned asked = rig.Step();
+        CHECK((asked & kEventWaitRounds) != 0u && (asked & kEventDone) == 0u);
+        CHECK((rig.Hold(20) & (kEventDone | kEventWaitRounds)) == 0u);   // one cue, still together
+        CHECK(rig.machine.GetStage() == Stage::Ready && rig.machine.BlocksFire());
+        rig.in.roundsPending = false;
+        CHECK((rig.Step() & kEventDone) != 0u);                         // no second squeeze needed
+        CHECK(rig.machine.GetStage() == Stage::Idle);
+    }
+    {
+        // Moved away while waiting: the guns stay together until the next squeeze.
+        Rig rig;
+        rig.in.roundsRight = 3; rig.in.roundsLeft = 4;
+        EjectAndStack(rig, 1);
+        GrabAndSeat(rig);
+        rig.in.roundsPending = true;
+        rig.machine.Commit(15, 15);
+        V3 target = rig.in.hands[0].position;
+        target.x -= 0.07f;
+        rig.Move(1, target, 10);
+        rig.in.hands[1].grip = true;
+        CHECK((rig.Step() & kEventWaitRounds) != 0u);
+        rig.in.hands[1].grip = false;
+        rig.Move(1, V3{-0.6f, 0.0f, 1.0f}, 10);
+        rig.in.roundsPending = false;
+        CHECK((rig.Hold(5) & kEventDone) == 0u);
+        TakeBack(rig);
+    }
+    {
+        RoundsWait wait;
+        CHECK(wait.Update(7, 10u) == RoundsWait::Result::None && !wait.Active());
+        wait.Begin(7, 30, 1000u);
+        CHECK(wait.Active() && wait.Update(7, 2000u) == RoundsWait::Result::Waiting);
+        CHECK(wait.Update(30, 3300u) == RoundsWait::Result::Arrived && !wait.Active());
+        wait.Begin(30, 30, 1000u);                                      // full already: no reload runs
+        CHECK(!wait.Active());
+        wait.Begin(-1, 30, 1000u);
+        CHECK(!wait.Active());
+        wait.Begin(0, 30, 1000u);
+        CHECK(wait.Update(0, 1000u + RoundsWait::kTimeoutMs) == RoundsWait::Result::TimedOut && !wait.Active());
+        wait.Begin(0, 30, 1000u);
+        wait.Cancel();
+        CHECK(!wait.Active());
+    }
+
+    // ---- 2.0.16 (DP2): a cancelled reload does not give its serial to the next one ---------------------
+    {
+        Rig rig;
+        rig.in.release = true;
+        rig.Step();
+        CHECK(rig.machine.Serial() == 1u);
+        rig.in.eligible = false;
+        CHECK((rig.Step() & kEventCancelled) != 0u);
+        rig.in.eligible = true;
+        rig.in.release = true;
+        CHECK((rig.Step() & kEventEjected) != 0u && rig.machine.Serial() == 2u);
+    }
+
     // ---- One gun dry (shared clip of 1: right 0, left 1): only the right slide ----------------------
     {
         Rig rig;

@@ -358,7 +358,11 @@ void VR::ProcessInput()
     const bool dualPhysicalReload = dualPistolsActive && DualReloadUsesPhysicalPath();
     const bool dualHostReload = dualPhysicalReload && DualReloadHostTransactionAvailable() &&
         GetTickCount64() >= m_DualReloadNativeWindowUntilMs.load(std::memory_order_acquire);
-    const bool nativeDualReload = m_DualPistolsNativeReloadFallbackEnabled &&
+    // A reload finished by hand always gets its rounds: the pulse is let through
+    // even with the fallback option off (2.0.16, DP5).
+    const bool dualPulseWanted = dualPhysicalReload &&
+        GetTickCount64() < m_DualReloadPulseUntilMs.load(std::memory_order_acquire);
+    const bool nativeDualReload = (m_DualPistolsNativeReloadFallbackEnabled || dualPulseWanted) &&
         ((nativeDualPistols && !dualHostReload) || (leftHeldPistol && !leftPistolPhysicalReload));
     nativeDualReloadState = nativeDualReload ? 1u : 0u;
 
@@ -844,8 +848,10 @@ void VR::ProcessInput()
     m_MagazineReleaseJustPressed = magazineReleaseJustPressed;
     const bool nativeDualReloadPulse = m_DualPistolNativeReloadPulse.Update(
         nativeDualReload && !m_SuppressPlayerInput,
+        // Taken only when it can be sent: a frame with input suppressed keeps it.
         dualPhysicalReload && nativeDualPistols
-            ? m_DualReloadNativePulse.exchange(false, std::memory_order_acq_rel) : magazineReleaseJustPressed,
+            ? (nativeDualReload && !m_SuppressPlayerInput &&
+                m_DualReloadNativePulse.exchange(false, std::memory_order_acq_rel)) : magazineReleaseJustPressed,
         static_cast<uint32_t>(GetTickCount64()));
     if (nativeDualReloadPulse) nativeDualReloadState |= 2u;
 

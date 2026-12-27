@@ -1540,6 +1540,15 @@ private:
         m_Vk.vkCmdPipelineBarrier(m_Cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
     }
 
+    // The staging buffer the GPU just wrote is read by the CPU after the fence.
+    void HostReadBarrier()
+    {
+        VkMemoryBarrier mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER };
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        m_Vk.vkCmdPipelineBarrier(m_Cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+    }
+
     void BeginCmd()
     {
         if (m_CmdPending)
@@ -1617,14 +1626,16 @@ private:
             return false;
         VkMemoryRequirements req{};
         m_Vk.vkGetBufferMemoryRequirements(m_Device.device, m_Staging, &req);
-        uint32_t type = UINT32_MAX;
-        const VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        for (uint32_t i = 0; i < m_Device.memory.memoryTypeCount; ++i)
-            if ((req.memoryTypeBits & (1u << i)) && (m_Device.memory.memoryTypes[i].propertyFlags & want) == want)
-            {
-                type = i;
-                break;
-            }
+        uint32_t flags[VK_MAX_MEMORY_TYPES] = {};
+        for (uint32_t i = 0; i < m_Device.memory.memoryTypeCount && i < VK_MAX_MEMORY_TYPES; ++i)
+            flags[i] = m_Device.memory.memoryTypes[i].propertyFlags;
+        const int picked = ovl::PickStagingMemoryType(flags, m_Device.memory.memoryTypeCount, req.memoryTypeBits);
+        const uint32_t type = picked >= 0 ? static_cast<uint32_t>(picked) : UINT32_MAX;
+        if (picked >= 0 && !m_LoggedStaging)
+        {
+            m_LoggedStaging = true;
+            Log("staging memory type %d (%s)", picked, (flags[picked] & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ? "cached" : "uncached: slow to read back");
+        }
         VkMemoryAllocateInfo mai{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
         mai.allocationSize = req.size;
         mai.memoryTypeIndex = type;
@@ -1654,6 +1665,7 @@ private:
     // buffer when the alpha must be baked in or a dump is due.
     bool CopyVulkanLocked(Overlay& o)
     {
+        l4d2vr_frame_perf::Scope perfCopyScope(l4d2vr_frame_perf::kOverlayCopyUs, l4d2vr_frame_perf::kOverlayCopies);
         if (!o.source || !EnsureSwapchain(o.sc, o.sourceWidth, o.sourceHeight, o.sourceFormat))
             return false;
         const ovl::Region region = ovl::RegionFromBounds(o.bounds, o.sc.width, o.sc.height);
@@ -1667,6 +1679,7 @@ private:
         bool ok = true;
         if (cpu)
         {
+            l4d2vr_frame_perf::Add(l4d2vr_frame_perf::kOverlayCpuCopies, 1);
             const VkDeviceSize size = static_cast<VkDeviceSize>(w) * h * 4u;
             ok = EnsureStaging(size);
             if (ok)
@@ -1680,6 +1693,7 @@ private:
                 bic.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
                 bic.imageExtent = { w, h, 1 };
                 m_Vk.vkCmdCopyImageToBuffer(m_Cmd, o.source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_Staging, 1, &bic);
+                HostReadBarrier();
                 ok = SubmitAndWait();
             }
             if (ok)
@@ -1688,20 +1702,20 @@ private:
                 ok = m_Vk.vkMapMemory(m_Device.device, m_StagingMemory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS && mapped;
                 if (ok)
                 {
-                    uint8_t* px = static_cast<uint8_t*>(mapped);
-                    // Keep the unfaded pixels: a later fade re-uploads them
+                    // One read of the mapped pixels, one write back; the work
+                    // in between is done in ordinary memory (2.0.16). The
+                    // unfaded pixels are kept: a later fade re-uploads them
                     // without reading the (maybe reused) source image back.
-                    if (NeedsCpuAlpha(o))
-                    {
-                        o.cache.assign(px, px + static_cast<size_t>(w) * h * 4u);
-                        o.cacheWidth = w;
-                        o.cacheHeight = h;
-                    }
-                    else
-                        o.cache.clear();
+                    const size_t bytes = static_cast<size_t>(w) * h * 4u;
+                    o.cache.resize(bytes);
+                    std::memcpy(o.cache.data(), mapped, bytes);
+                    o.cacheWidth = w;
+                    o.cacheHeight = h;
+                    m_PixelScratch = o.cache;
+                    uint8_t* const px = m_PixelScratch.data();
                     ovl::FlipPixels(px, w, h, region.flipU, region.flipV);
-                    if (NeedsCpuAlpha(o))
-                        ovl::ApplyAlpha(px, static_cast<size_t>(w) * h, o.alpha, (o.flags & vr::VROverlayFlags_IgnoreTextureAlpha) != 0);
+                    ovl::ApplyAlpha(px, static_cast<size_t>(w) * h, o.alpha, (o.flags & vr::VROverlayFlags_IgnoreTextureAlpha) != 0);
+                    std::memcpy(mapped, px, bytes);
                     SetShadow(o, px, w, h);
                     if (dump)
                         WriteImageDumpLocked(o, px, w, h, Bgra(o.sc.format));
@@ -1721,7 +1735,7 @@ private:
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
                 ok = SubmitAndWait();
             }
-            o.appliedAlpha = NeedsCpuAlpha(o) ? o.alpha : 1.0f;
+            o.appliedAlpha = o.alpha;
         }
         else
         {
@@ -1801,6 +1815,7 @@ private:
                 bic.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
                 bic.imageExtent = { w, h, 1 };
                 m_Vk.vkCmdCopyImageToBuffer(m_Cmd, target, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_Staging, 1, &bic);
+                HostReadBarrier();
                 Barrier(target, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
             }
@@ -1837,6 +1852,8 @@ private:
     // RGBA pixels into a swapchain (staging buffer). `owner` gets the dump.
     bool UploadPixelsLocked(Swapchain& sc, const uint8_t* rgba, uint32_t w, uint32_t h, Overlay* owner, bool swizzle = true)
     {
+        l4d2vr_frame_perf::Scope perfCopyScope(l4d2vr_frame_perf::kOverlayCopyUs, l4d2vr_frame_perf::kOverlayCopies);
+        l4d2vr_frame_perf::Add(l4d2vr_frame_perf::kOverlayCpuCopies, 1);
         const VkDeviceSize size = static_cast<VkDeviceSize>(w) * h * 4u;
         if (!FourBytes(sc.format) || !EnsureStaging(size))
             return false;
@@ -1847,8 +1864,9 @@ private:
         bool ok = m_Vk.vkMapMemory(m_Device.device, m_StagingMemory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS && mapped;
         if (ok)
         {
-            uint8_t* px = static_cast<uint8_t*>(mapped);
-            std::memcpy(px, rgba, static_cast<size_t>(size));
+            // Worked on in ordinary memory, then written to the staging buffer once.
+            m_PixelScratch.assign(rgba, rgba + static_cast<size_t>(size));
+            uint8_t* const px = m_PixelScratch.data();
             if (owner)
             {
                 const ovl::Region region = ovl::RegionFromBounds(owner->bounds, w, h);
@@ -1861,6 +1879,7 @@ private:
             if (swizzle && Bgra(sc.format))
                 for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i)
                     std::swap(px[i * 4], px[i * 4 + 2]);
+            std::memcpy(mapped, px, static_cast<size_t>(size));
             if (owner)
             {
                 SetShadow(*owner, px, w, h);
@@ -2065,6 +2084,8 @@ private:
     VkBuffer m_Staging = VK_NULL_HANDLE;
     VkDeviceMemory m_StagingMemory = VK_NULL_HANDLE;
     VkDeviceSize m_StagingSize = 0;
+    bool m_LoggedStaging = false;
+    std::vector<uint8_t> m_PixelScratch;   // pixels are worked on here, never in mapped memory
 
     std::map<vr::VROverlayHandle_t, Overlay> m_Overlays;
     vr::VROverlayHandle_t m_NextHandle = 0;

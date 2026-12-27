@@ -1695,10 +1695,14 @@ public:
     bool m_DualReloadReplyReady = false;
     std::atomic<bool> m_DualReloadActive{ false };
     std::atomic<bool> m_DualReloadNativePulse{ false };
+    std::atomic<uint64_t> m_DualReloadPulseUntilMs{ 0u };         // the pulsed stock reload may be sent until then
+    std::atomic<bool> m_DualReloadRoundsPending{ false };         // the stock reload still runs: no shot yet
+    l4d2vr_dual_reload::RoundsWait m_DualReloadRoundsWait{};
+    uint32_t m_DualReloadPrevTriggers = 0u;
     std::atomic<uint64_t> m_DualReloadNativeWindowUntilMs{ 0u };  // stock reload allowed (host transaction failed)
     std::atomic<bool> m_DualReloadHostOwned{ false };        // a host transaction owns the dual reload (no stock reload)
     std::atomic<int> m_DualReloadHandRole[2]{};              // l4d2vr_dual_reload::HandRole per gameplay hand
-    std::atomic<uint32_t> m_DualReloadEventCount[14]{};      // per event bit, for the self-test and logs
+    std::atomic<uint32_t> m_DualReloadEventCount[15]{};      // per event bit, for the self-test and logs
     uintptr_t m_DualReloadOwner = 0u;
     uint32_t m_DualReloadHandle = 0u;
     int m_DualReloadCommitAttempts = 0;
@@ -5118,7 +5122,9 @@ public:
 	int m_PhysicalScopeDiagLoggedDraw = -1;
 	uint64_t m_PhysicalScopeDiagLoggedAt = 0u;
 	void LogPhysicalScopeState(const char* label, bool force);
-	int   m_ScopeRTTSize = 512;               // square RTT size in pixels
+	int   m_ScopeRTTSize = 512;               // square RTT size in pixels (used for the next map's texture)
+	int   m_ScopeRTTActualSize = 0;           // what m_ScopeTexture really is (set where it is created)
+	int   ScopeTexturePixels() const { return m_ScopeRTTActualSize > 0 ? m_ScopeRTTActualSize : m_ScopeRTTSize; }
 	std::chrono::steady_clock::time_point m_LastScopeRTTRenderTime{};
 	float m_ScopeFov = 20.0f;                  // active per-weapon FOV; smaller = more zoom
 	float m_ScopeFovMin = 3.0f;                // lower clamp for per-weapon magnification adjustment
@@ -5193,6 +5199,8 @@ public:
 
 	Vector GetScopeCameraAbsPos() const { return m_ScopeCameraPosAbs; }
 	bool IsPhysicalScopeMode() const { return m_ScopePhysicalLensEnabled && !m_MouseModeEnabled && !m_IsThirdPersonCamera; }
+	// Third person with the physical lens configured: no scope of any kind (vr_scope_optics.h).
+	bool LegacyScopeHidden() const { return l4d2vr_optics::LegacyOverlayHidden(m_ScopePhysicalLensEnabled, m_MouseModeEnabled, m_IsThirdPersonCamera, m_ThirdPersonFrontViewEnabled); }
 	bool ScopeWeaponEligible() const { return IsPhysicalScopeMode() ? l4d2vr_optics::HasOptic(m_PhysicalScopeWeaponId.load(std::memory_order_acquire)) : m_ScopeWeaponIsFirearm; }
 	bool ScopeChangesAim() const { return !IsPhysicalScopeMode() && IsScopeActive(); }
 	float GetScopeRenderFov() const { return IsPhysicalScopeMode() ? m_PhysicalScopeRenderFov : m_ScopeFov; }
@@ -5226,10 +5234,11 @@ public:
 	{
 		return IsMouseModeScopeActive() ? GetScopeAimSensitivityScale() : 1.0f;
 	}
-	bool   IsScopeActive() const { return m_ScopeEnabled && ScopeWeaponEligible() && (m_ScopeActive || IsMouseModeScopeActive() || IsSteamVRScopeToggleActive()); }
+	bool   IsScopeActive() const { return m_ScopeEnabled && !LegacyScopeHidden() && ScopeWeaponEligible() && (m_ScopeActive || IsMouseModeScopeActive() || IsSteamVRScopeToggleActive()); }
 	bool   ShouldRenderScope() const
 	{
 		if (IsPhysicalScopeMode()) return m_ScopeEnabled && ScopeWeaponEligible() && m_ScopeActive;
+		if (LegacyScopeHidden()) return false;
 		const bool forceScopeForThirdPersonFrontView = m_ThirdPersonFrontViewEnabled && m_IsThirdPersonCamera;
 		return m_ScopeEnabled
 			&& (m_ScopeWeaponIsFirearm || forceScopeForThirdPersonFrontView)

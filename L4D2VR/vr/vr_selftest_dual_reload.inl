@@ -205,7 +205,7 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
     case 30: // release both magazines
         if (inPhase < 0.3f) return false;
         shot(s_DualCancelDone ? "before2" : "before");
-        for (int bit = 0; bit < 14; ++bit) s_DualEvents0[bit] = m_DualReloadEventCount[bit].load(std::memory_order_acquire);
+        for (int bit = 0; bit < 15; ++bit) s_DualEvents0[bit] = m_DualReloadEventCount[bit].load(std::memory_order_acquire);
         s_DualDropSerial = m_DroppedMagazineSpawnSerial.load(std::memory_order_acquire);
         s_DualClipBefore = p.clip;
         button(m_ActionMagazineRelease, true);

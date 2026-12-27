@@ -51,6 +51,9 @@ namespace l4d2vr_frame_perf
         kSwapchainWaitUs,   // xrAcquireSwapchainImage + xrWaitSwapchainImage
         kGpuFenceUs,        // the eye and overlay copy fences (the GPU's own work)
         kXrFrameCallsUs,    // xrBeginFrame + xrEndFrame
+        kOverlayCopies,     // overlay images copied to the runtime (all of it inside the times above)
+        kOverlayCpuCopies,  // of those, through the CPU (an alpha below 1 without the colour scale extension)
+        kOverlayCopyUs,
         kCounterCount
     };
 
@@ -263,11 +266,13 @@ namespace l4d2vr_frame_perf
         const uint64_t* v = s.values;
         const int n = std::snprintf(out, size,
             " | Update: locks %.1f pre %.1f submit %.1f poses %.1f settings %.1f player %.1f tracking %.1f input %.1f tail %.1f ms"
-            " | waits: textureLock %.1f dxvkPrepare %.1f dxvkSync %.1f swapchain %.1f gpuFence %.1f xrFrame %.1f ms",
+            " | waits: textureLock %.1f dxvkPrepare %.1f dxvkSync %.1f swapchain %.1f gpuFence %.1f xrFrame %.1f ms"
+            " | overlay copies %llu (%llu by the CPU) %.1f ms",
             ms(v[kUpdLockUs]), ms(v[kUpdPreUs]), ms(v[kUpdSubmitUs]), ms(v[kUpdPosesUs]), ms(v[kUpdSettingsUs]),
             ms(v[kUpdPlayerUs]), ms(v[kUpdTrackingUs]), ms(v[kUpdInputUs]), ms(v[kUpdTailUs]),
             ms(v[kTextureLockUs]), ms(v[kDxvkPrepareUs]), ms(v[kDxvkSyncUs]), ms(v[kSwapchainWaitUs]),
-            ms(v[kGpuFenceUs]), ms(v[kXrFrameCallsUs]));
+            ms(v[kGpuFenceUs]), ms(v[kXrFrameCallsUs]), (unsigned long long)v[kOverlayCopies],
+            (unsigned long long)v[kOverlayCpuCopies], ms(v[kOverlayCopyUs]));
         if (n < 0 || static_cast<size_t>(n) >= size || !s.gpu.valid)
             return n;
         const auto busy = [&](uint64_t idle) { return ms(s.frameUs > idle ? s.frameUs - idle : 0); };

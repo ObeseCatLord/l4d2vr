@@ -223,6 +223,18 @@ static void PlanTests()
     Check(ov::PriorityForKey("MenuOverlayKey") == ov::Priority::High, "menu priority");
 }
 
+static void StagingMemoryTests()
+{
+    // NVIDIA's order: device local, plain host memory, cached host memory (2.0.16).
+    const uint32_t nvidia[] = { 0x0u, 0x1u, 0x2u | 0x4u, 0x2u | 0x4u | 0x8u, 0x1u | 0x2u | 0x4u };
+    Check(ov::PickStagingMemoryType(nvidia, 5, 0xffffffffu) == 3, "cached host memory is preferred");
+    Check(ov::PickStagingMemoryType(nvidia, 5, 0x17u) == 2, "without a cached type the coherent one is used");
+    Check(ov::PickStagingMemoryType(nvidia, 5, 0x3u) == -1, "no host-visible type");
+    const uint32_t notCoherent[] = { 0x2u | 0x8u, 0x2u | 0x4u };
+    Check(ov::PickStagingMemoryType(notCoherent, 2, 0x3u) == 1, "memory that needs flushes is not used");
+    Check(ov::PickStagingMemoryType(nullptr, 0, 0xffffffffu) == -1, "no memory types");
+}
+
 static void AlphaFlipTests()
 {
     uint8_t px[8] = { 10, 20, 30, 200, 1, 2, 3, 255 };
@@ -496,6 +508,7 @@ int main()
 {
     GeometryTests();
     PlanTests();
+    StagingMemoryTests();
     AlphaFlipTests();
     AimTests();
     PointerTests();

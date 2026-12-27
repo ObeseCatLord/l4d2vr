@@ -184,5 +184,9 @@ int main()
         // As the control FOV with the shipped range (3..20) and base 2: 8x optics ~7x, the ACOG ~3.6x.
         CHECK(Magnification(PavlovOpticFov(35), 20.0f, 2.0f) > 6.5f && Magnification(PavlovOpticFov(6), 20.0f, 2.0f) < 4.0f);
     }
+    // 2.0.16: no scope overlay in third person with the physical lens, except in the front view.
+    CHECK(LegacyOverlayHidden(true, false, true, false));
+    CHECK(!LegacyOverlayHidden(true, false, true, true) && !LegacyOverlayHidden(true, false, false, false));
+    CHECK(!LegacyOverlayHidden(false, false, true, false) && !LegacyOverlayHidden(true, true, true, false));
     std::puts("Physical optic magnification, eye relief and model identity checks passed");
 }

@@ -6212,6 +6212,8 @@ namespace
         s.status = key + " = " + value;
         if (om::IsRestartKey(key))
             s.status += s.useChinese ? "\xEF\xBC\x88\xE9\x87\x8D\xE5\x90\xAF\xE6\xB8\xB8\xE6\x88\x8F\xE5\x90\x8E\xE7\x94\x9F\xE6\x95\x88\xEF\xBC\x89" : "  (saved; takes effect after a game restart)";
+        else if (om::IsNextMapKey(key))
+            s.status += s.useChinese ? "\xEF\xBC\x88\xE4\xB8\x8B\xE4\xB8\x80\xE5\xBC\xA0\xE5\x9C\xB0\xE5\x9B\xBE\xE7\x94\x9F\xE6\x95\x88\xEF\xBC\x89" : "  (saved; takes effect on the next map)";
         else
             s.status += s.useChinese ? "\xEF\xBC\x88\xE5\xB7\xB2\xE4\xBF\x9D\xE5\xAD\x98\xE5\xB9\xB6\xE5\xBA\x94\xE7\x94\xA8\xEF\xBC\x89" : "  (saved and applied)";
         if (s.optConfig2Keys.count(key))
@@ -6587,6 +6589,8 @@ namespace
             }
             if (!pr.key.empty() && om::IsRestartKey(pr.key))
                 help += s.useChinese ? "\xEF\xBC\x88\xE9\x87\x8D\xE5\x90\xAF\xE5\x90\x8E\xE7\x94\x9F\xE6\x95\x88\xEF\xBC\x89" : " Takes effect after a restart.";
+            if (!pr.key.empty() && om::IsNextMapKey(pr.key))
+                help += s.useChinese ? "\xEF\xBC\x88\xE4\xB8\x8B\xE4\xB8\x80\xE5\xBC\xA0\xE5\x9C\xB0\xE5\x9B\xBE\xE7\x94\x9F\xE6\x95\x88\xEF\xBC\x89" : " Takes effect on the next map.";
             if (!pr.key.empty() && s.optConfig2Keys.count(pr.key))
                 help = "[vr/config2.txt overrides this] " + help;
             CfgGdiTextWrap(g, rr.x + 18, rr.y + 42, textW, info ? 44 : 42, help.c_str(), f.help, helpColor);

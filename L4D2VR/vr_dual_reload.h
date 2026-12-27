@@ -87,6 +87,35 @@ namespace l4d2vr_dual_reload
         out = {clip + added, infinite ? reserve : reserve - added, added};
         return true;
     }
+    // 2.0.16: a server without the host transaction refills the pair with the
+    // game's own reload, which starts when the magazines seat and ignores the
+    // triggers until its timer (about 2.3 s for the pair) ends; the clip rises at
+    // that moment. Until then the guns are not loaded, however fast the hands were.
+    class RoundsWait
+    {
+    public:
+        static constexpr std::uint64_t kTimeoutMs = 4000u;   // the timer and a slow connection
+        enum class Result { None, Waiting, Arrived, TimedOut };
+        void Begin(int clipBefore, int clipExpected, std::uint64_t now)
+        {
+            m_Active = clipBefore >= 0 && clipExpected > clipBefore;
+            m_ClipBefore = clipBefore;
+            m_StartMs = now;
+        }
+        void Cancel() { m_Active = false; }
+        bool Active() const { return m_Active; }
+        Result Update(int replicatedClip, std::uint64_t now)
+        {
+            if (!m_Active) return Result::None;
+            if (replicatedClip > m_ClipBefore) { m_Active = false; return Result::Arrived; }
+            if (now >= m_StartMs && now - m_StartMs >= kTimeoutMs) { m_Active = false; return Result::TimedOut; }
+            return Result::Waiting;
+        }
+    private:
+        bool m_Active = false;
+        int m_ClipBefore = -1;
+        std::uint64_t m_StartMs = 0u;
+    };
     // The shared clip split over the two guns as the pistol ledger does it
     // (l4d2vr_pistol::AmmoLedger::Observe): right = clip / 2, left the rest.
     inline void Split(int clip, int& right, int& left)
@@ -147,6 +176,7 @@ namespace l4d2vr_dual_reload
         kEventCancelled = 1u << 11,   // the sequence ended early (weapon switch, death, menu ...)
         kEventRefused = 1u << 12,     // release pressed with nothing to reload with
         kEventContact = 1u << 13,     // the hands came within reach of each other (light tick)
+        kEventWaitRounds = 1u << 14,  // the guns are finished but the game's own reload is not: they part when it is
     };
 
     struct Config
@@ -186,6 +216,7 @@ namespace l4d2vr_dual_reload
         V3 seat{};                    // where the double magazine seats (both wells)
         V3 held{};                    // the held double magazine, same reference point
         float holdAngleDeg = 180.0f;  // free hand's rotation to the receiving hand's
+        bool roundsPending = false;   // the stock reload that brings the rounds still runs (RoundsWait)
         std::array<bool, 2> slideValid{};
         std::array<V3, 2> slide{};    // where each slide is taken (world)
         std::array<V3, 2> slideBack{};// unit direction a slide moves when pulled
@@ -241,9 +272,10 @@ namespace l4d2vr_dual_reload
             {
                 if (m_Stage != Stage::Idle) events |= kEventCancelled;
                 const auto speed = m_Speed; const auto last = m_LastPosition; const auto lastValid = m_LastValid;
-                const auto lastMs = m_LastMs;
+                const auto lastMs = m_LastMs; const auto serial = m_Serial;
                 Reset();
                 m_Speed = speed; m_LastPosition = last; m_LastValid = lastValid; m_LastMs = lastMs;
+                m_Serial = serial;   // the next reload is a new one for whoever keys on it (2.0.16)
                 return events;
             }
             const bool bothValid = in.hands[0].valid && in.hands[1].valid;
@@ -364,7 +396,15 @@ namespace l4d2vr_dual_reload
             case Stage::Ready:
             {
                 const int f = 1 - m_Receiving;
-                if (gripPressed[static_cast<std::size_t>(f)] && bothValid && handGap <= config.takeBackReachM)
+                const bool within = bothValid && handGap <= config.takeBackReachM;
+                const bool pressed = gripPressed[static_cast<std::size_t>(f)] && within;
+                if (pressed && in.roundsPending && !m_TakeBackWanted)
+                {
+                    m_TakeBackWanted = true;   // done as soon as the rounds are in
+                    events |= kEventWaitRounds;
+                }
+                if (!within) m_TakeBackWanted = false;
+                if ((pressed || m_TakeBackWanted) && !in.roundsPending)
                 {
                     const auto speed = m_Speed; const auto last = m_LastPosition; const auto lastValid = m_LastValid;
                     const auto lastMs = m_LastMs; const auto serial = m_Serial;
@@ -410,6 +450,7 @@ namespace l4d2vr_dual_reload
         std::array<std::uint64_t, 2> m_LastMs{};
         std::uint64_t m_StackSince = 0u;
         bool m_StackArmed = true, m_Contact = false;
+        bool m_TakeBackWanted = false;
         int m_SlideHeld = -1;
         V3 m_SlideStart{};
         float m_SlidePull = 0.0f;

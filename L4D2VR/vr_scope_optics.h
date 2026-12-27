@@ -10,6 +10,16 @@
 
 namespace l4d2vr_optics
 {
+    // The old scope overlay (a flat picture by the gun). With the physical lens
+    // configured there is no scope to look through in third person, so it stays
+    // hidden there; only the third-person front view shows its picture. (Until
+    // 2.0.16 it was fed every frame, hidden, while pinned, downed, healing or
+    // spectating: under Proton a 200 ms copy per frame.)
+    inline bool LegacyOverlayHidden(bool physicalLens, bool mouseMode, bool thirdPerson, bool thirdPersonFrontView)
+    {
+        return physicalLens && !mouseMode && thirdPerson && !thirdPersonFrontView;
+    }
+
     inline bool Finite(const Vector& v)
     { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
     inline bool Normalize(Vector& v)

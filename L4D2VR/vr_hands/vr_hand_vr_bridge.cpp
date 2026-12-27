@@ -5338,6 +5338,8 @@ bool VR::IsMagazineInteractionBlockingFire() const
 {
     // Physical dual reload: from the release until both guns are back in their hands.
     if (DualReloadActive()) return true;
+    // ... and until the game's own reload of the pair has ended (2.0.16).
+    if (m_DualReloadRoundsPending.load(std::memory_order_acquire)) return true;
     const uint32_t nativeDualReload = m_DualPistolNativeReloadState.load(std::memory_order_acquire);
     if ((nativeDualReload & 1u) != 0u) return (nativeDualReload & 2u) != 0u;
     if (m_ManualPumpBlockingFire.load(std::memory_order_acquire))

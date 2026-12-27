@@ -62,6 +62,9 @@ int main()
         Add(kUpdSubmitUs, 205000);
         Add(kGpuFenceUs, 198000);
         Add(kDxvkSyncUs, 4000);
+        Add(kOverlayCopies, 3);
+        Add(kOverlayCpuCopies, 1);
+        Add(kOverlayCopyUs, 201000);
         Sample s;
         Take(s);
         CHECK(s.values[kUpdPreUs] == first);
@@ -78,6 +81,7 @@ int main()
         CHECK(text.find("submit 205.0 ") != std::string::npos && text.find("gpuFence 198.0 ") != std::string::npos);
         CHECK(text.find("dxvkSync 4.0 ") != std::string::npos && text.find("gpu busy 200.0 ms") != std::string::npos);
         CHECK(text.find("900 draws") != std::string::npos);
+        CHECK(text.find("overlay copies 3 (1 by the CPU) 201.0 ms") != std::string::npos);
         // A line that does not fit is cut, never overrun.
         char small[200];
         std::memset(small, 'x', sizeof(small));

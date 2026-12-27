@@ -144,7 +144,9 @@ void VR::UpdateDualPistolReload(C_BasePlayer* player, bool dualPistolsActive, co
     {
         m_DualReloadOwner = owner;
         m_DualReloadHandle = handle;
+        m_DualReloadRoundsWait.Cancel();
     }
+    const dr::RoundsWait::Result rounds = m_DualReloadRoundsWait.Update(clip, now);
 
     dr::Config config{};
     config.stackDistanceM = std::clamp(m_DualPistolsStackDistanceMeters, 0.04f, 0.40f);
@@ -158,6 +160,7 @@ void VR::UpdateDualPistolReload(C_BasePlayer* player, bool dualPistolsActive, co
     // L4D2's pistols have an infinite reserve; a host with a finite one still
     // computes the real result (vr_dual_reload.h NativeReload).
     in.canReload = true;
+    in.roundsPending = m_DualReloadRoundsWait.Active();
     {
         const uint64_t packed = m_PistolAmmoCounts.load(std::memory_order_acquire);
         const int right = static_cast<int>(packed & 0xffffu), left = static_cast<int>((packed >> 16) & 0xffffu);
@@ -243,6 +246,9 @@ void VR::UpdateDualPistolReload(C_BasePlayer* player, bool dualPistolsActive, co
         int right = 15, left = 15;
         if (dr::NativeReload((std::max)(0, clip), (std::max)(0, reserve), true, 30, predicted))
             dr::Split(predicted.clip, right, left);
+        // The guns fire only once the stock reload has ended (DP1).
+        m_DualReloadRoundsWait.Begin(clip, predicted.clip, now);
+        m_DualReloadPulseUntilMs.store(now + 1500u, std::memory_order_release);
         events |= m_DualReload.Commit(right, left);
         Game::logMsg("[VR][DualReload] rounds by the stock reload (%s): clip %d reserve %d", why, clip, reserve);
     };
@@ -295,7 +301,7 @@ void VR::UpdateDualPistolReload(C_BasePlayer* player, bool dualPistolsActive, co
         dr::ClientRequest::Poll poll = dr::ClientRequest::Poll::None;
         {
             std::lock_guard<std::mutex> lock(m_DualReloadMutex);
-            poll = m_DualReloadRequest.Update(handle, owner, now, clip, reserve, reply);
+            poll = m_DualReloadRequest.Update(handle, owner, now, clip, (std::min)(reserve, dr::kMaxReserve), reply);
             if (poll == dr::ClientRequest::Poll::Waiting) resend = m_DualReloadRequest.NextRetry(now, retry);
         }
         if (resend) SendDualReloadRequest(m_Game, retry, true);
@@ -374,8 +380,33 @@ void VR::UpdateDualPistolReload(C_BasePlayer* player, bool dualPistolsActive, co
     }
     if ((events & dr::kEventSlideReleased) != 0u) DualReloadSound(this, kDualSlideForwardSound, true, "dual slide-forward");
     if ((events & dr::kEventDone) != 0u) both(0.04f, 140.0f, 0.6f);
+    if ((events & dr::kEventWaitRounds) != 0u) haptic(freeHand, 0.02f, 80.0f, 0.3f);
+    if (rounds == dr::RoundsWait::Result::Arrived)
+    {
+        both(0.03f, 180.0f, 0.5f);   // loaded: the triggers work again
+        Game::logMsg("[VR][DualReload] the stock reload ended: clip %d, the guns can fire", clip);
+    }
+    else if (rounds == dr::RoundsWait::Result::TimedOut)
+        Game::logMsg("[VR][DualReload] the stock reload brought no rounds within %llu ms (clip %d)",
+            static_cast<unsigned long long>(dr::RoundsWait::kTimeoutMs), clip);
+    // Not loaded yet: a trigger clicks and is felt. The item hand's click comes
+    // from CreateMove (its attack is held back); the other gun's from here.
+    {
+        const uint32_t triggers = m_DualPistolTriggerState.load(std::memory_order_acquire);
+        const uint32_t pressed = triggers & ~m_DualReloadPrevTriggers;
+        m_DualReloadPrevTriggers = triggers;
+        if (m_DualReloadRoundsWait.Active())
+        {
+            if ((pressed & 2u) != 0u && freeHand != 0) haptic(0, 0.02f, 60.0f, 0.4f);
+            if ((pressed & 8u) != 0u && freeHand != 1)
+            {
+                PlayMagazineInteractionBlockedFireEmptySound();
+                haptic(1, 0.02f, 60.0f, 0.4f);
+            }
+        }
+    }
 
-    for (int bit = 0; bit < 14; ++bit)
+    for (int bit = 0; bit < 15; ++bit)
         if ((events & (1u << bit)) != 0u) m_DualReloadEventCount[bit].fetch_add(1u, std::memory_order_acq_rel);
     const dr::Stage stage = m_DualReload.GetStage();
     if (events != 0u || stage != before)
@@ -394,6 +425,7 @@ void VR::UpdateDualPistolReload(C_BasePlayer* player, bool dualPistolsActive, co
     // ---- Publication ------------------------------------------------------------------------------
     const bool enabled = physicalPath && handle != 0u && dualPistolsActive;
     m_DualReloadActive.store(m_DualReload.Active(), std::memory_order_release);
+    m_DualReloadRoundsPending.store(m_DualReloadRoundsWait.Active(), std::memory_order_release);
     m_DualReloadHostOwned.store(enabled && hostTxn && now >= m_DualReloadNativeWindowUntilMs.load(std::memory_order_acquire),
         std::memory_order_release);
     for (int h = 0; h < 2; ++h)

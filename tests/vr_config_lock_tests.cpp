@@ -134,7 +134,8 @@ static void TestWriterGetsInBetweenOverlappingReaders()
     stop = true;
     a.join();
     b.join();
-    static_assert(ConfigLock::GapMs(99) == 0 && ConfigLock::GapMs(100) == 5 && ConfigLock::GapMs(5000) == 50);
+    static_assert(ConfigLock::GapLeftMs(249) == 0 && ConfigLock::GapLeftMs(250) == 12 && ConfigLock::GapLeftMs(270) == 0);
+    static_assert(ConfigLock::GapLeftMs(5000) == 50 && ConfigLock::GapLeftMs(5049) == 1 && ConfigLock::GapLeftMs(5050) == 0);
 }
 
 static void TestMaybeReadScope()

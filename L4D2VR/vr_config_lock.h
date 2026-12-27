@@ -19,7 +19,7 @@
 // one bounded exception (2.0.16, review 2.0.15 C9): in multicore rendering the
 // game and render threads can overlap their reads for good. A writer that has
 // waited 100 ms asks for a gap, and a new outermost reader then waits for it a
-// few ms (50 at most, once per 250 ms and thread). Bounded, so a reader that
+// few ms (50 at most in every 250 ms). Bounded, so a reader that
 // another reader waits for still gets in.
 
 #include <atomic>
@@ -88,7 +88,11 @@ namespace l4d2vr_config_lock
                         m_Lock.m_WaitingSinceMs.store(startMs, std::memory_order_release);
                         m_Lock.m_WritersWaiting.fetch_add(1, std::memory_order_acq_rel);
                     }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    // A 1 ms sleep can be 15 ms on Windows: longer than a gap.
+                    if (asked)
+                        std::this_thread::yield();
+                    else
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
                 if (asked) m_Lock.m_WritersWaiting.fetch_sub(1, std::memory_order_acq_rel);
                 m_Owns = true;
@@ -132,11 +136,18 @@ namespace l4d2vr_config_lock
         static bool CurrentThreadReads() { return Depth() != 0; }
 
         static constexpr std::int64_t kWriterPatienceMs = 100;
-        static constexpr std::int64_t kGapRetryMs = 250;
-        // How long a new reader waits for a writer that has waited this long.
-        static constexpr std::int64_t GapMs(std::int64_t writerWaitedMs)
+        static constexpr std::int64_t kWindowMs = 250;
+        // The gaps are the same moments for every thread (one thread's gap alone
+        // is filled by the other's read): the first ms of each 250 ms of the
+        // writer's wait, longer the longer it waited. How long a reader that
+        // enters now stays out; 0 = not in a gap.
+        static constexpr std::int64_t GapLeftMs(std::int64_t writerWaitedMs)
         {
-            return writerWaitedMs < kWriterPatienceMs ? 0 : writerWaitedMs / 20 < 50 ? writerWaitedMs / 20 : 50;
+            if (writerWaitedMs < kWindowMs) return 0;
+            const std::int64_t windowStart = writerWaitedMs / kWindowMs * kWindowMs;
+            const std::int64_t gap = windowStart / 20 < 50 ? windowStart / 20 : 50;
+            const std::int64_t left = windowStart + gap - writerWaitedMs;
+            return left > 0 ? left : 0;
         }
 
     private:
@@ -149,14 +160,10 @@ namespace l4d2vr_config_lock
         {
             if (m_WritersWaiting.load(std::memory_order_acquire) == 0)
                 return;
-            thread_local std::int64_t lastGapMs = 0;
             const std::int64_t start = NowMs();
-            if (lastGapMs != 0 && start - lastGapMs < kGapRetryMs)
-                return;
-            const std::int64_t gap = GapMs(start - m_WaitingSinceMs.load(std::memory_order_acquire));
-            while (m_WritersWaiting.load(std::memory_order_acquire) != 0 && NowMs() - start < gap)
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            lastGapMs = NowMs();
+            const std::int64_t left = GapLeftMs(start - m_WaitingSinceMs.load(std::memory_order_acquire));
+            while (m_WritersWaiting.load(std::memory_order_acquire) != 0 && NowMs() - start < left)
+                std::this_thread::yield();
         }
         static int& Depth()
         {

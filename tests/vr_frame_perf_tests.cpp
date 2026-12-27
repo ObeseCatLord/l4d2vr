@@ -44,7 +44,7 @@ int main()
         Sample empty;
         Take(empty);
         CHECK(empty.values[kModelDraws] == 0);
-        char line[768];
+        char line[1536];
         Format(line, sizeof(line), s, 75.0f, 2, true, true, false);
         const std::string text(line);
         CHECK(text.rfind("[VR][Perf] slow frame 212.0 ms", 0) == 0);
@@ -52,6 +52,44 @@ int main()
         CHECK(text.find("worldPose 148.0 ms (96 calls, 3 solves)") != std::string::npos);
         CHECK(text.find("outside renderView 22.0 ms") != std::string::npos);
         CHECK(text.find("thirdPerson=1 observer=1 incap=0") != std::string::npos);
+    }
+    {
+        // 2.0.16 (review B3): the parts of VR::Update, the waits and the GPU.
+        Sample before;
+        Take(before);
+        PhaseClock clock;
+        const uint64_t first = clock.Mark(kUpdPreUs);
+        Add(kUpdSubmitUs, 205000);
+        Add(kGpuFenceUs, 198000);
+        Add(kDxvkSyncUs, 4000);
+        Sample s;
+        Take(s);
+        CHECK(s.values[kUpdPreUs] == first);
+        s.frameUs = 212000;
+        GpuTotals a{}, b{};
+        a.valid = b.valid = true;
+        a.gpuIdleUs = 1000; b.gpuIdleUs = 13000; a.draws = 50; b.draws = 950; a.pipelines = 7; b.pipelines = 7;
+        s.gpu = Delta(b, a);
+        CHECK(s.gpu.valid && s.gpu.gpuIdleUs == 12000 && s.gpu.draws == 900 && s.gpu.pipelines == 0);
+        CHECK(!Delta(b, GpuTotals{}).valid && Delta(a, b).gpuIdleUs == 0);   // the first frame; a new device
+        char line[1536];
+        Format(line, sizeof(line), s, 75.0f, 1, true, false, false);
+        const std::string text(line);
+        CHECK(text.find("submit 205.0 ") != std::string::npos && text.find("gpuFence 198.0 ") != std::string::npos);
+        CHECK(text.find("dxvkSync 4.0 ") != std::string::npos && text.find("gpu busy 200.0 ms") != std::string::npos);
+        CHECK(text.find("900 draws") != std::string::npos);
+        // A line that does not fit is cut, never overrun.
+        char small[200];
+        std::memset(small, 'x', sizeof(small));
+        Format(small, 150, s, 75.0f, 1, true, false, false);
+        CHECK(small[149] == '\0' && small[150] == 'x');
+        Averager average;
+        average.Add(s);
+        s.frameUs = 12000;
+        average.Add(s);
+        CHECK(average.Frames() == 2 && average.MaxFrameUs() == 212000);
+        const Sample mean = average.Take();
+        CHECK(mean.frameUs == 112000 && mean.values[kUpdSubmitUs] == 205000 && mean.gpu.draws == 900 && average.Frames() == 0);
     }
     {
         using namespace l4d2vr_logfilter;

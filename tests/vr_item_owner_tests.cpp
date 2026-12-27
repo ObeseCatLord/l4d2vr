@@ -85,6 +85,26 @@ int main()
     t += 2000;
     d = step(o, kGun, 0, kRight);
     Check(d.autoSwitch, "the mod window is 1.5 s");
+    // 2.0.16 (review C2): a contact pickup that found nothing leaves nothing
+    // armed; the picked-up item itself is recognised by not being carried.
+    {
+        l4d2vr_item_hand::OwnerHands p;
+        t += 5000;
+        (void)step(p, kGun, 0, kRight);
+        p.Note(1, kRight, kPistol);
+        const std::uintptr_t carried[] = { kGun, kPistol, 0u, 0u, kKit };
+        p.PickupRequested(carried, 5, t);
+        t += 300;
+        d = step(p, kPistol, 1, kLeft);
+        Check(d.autoSwitch && d.change && !d.physicalLeft, "failed pickup: the game's switch goes to the item's own hand");
+        p.PickupRequested(carried, 5, t);
+        t += 300;
+        d = step(p, 0x7777u, 3, kLeft);
+        Check(!d.autoSwitch && p.Owner(3) == 1, "pickup: the new item belongs to the hand that took it");
+        t += 300;
+        d = step(p, kGun, 0, kLeft);
+        Check(d.autoSwitch, "pickup: the request is used up by its item");
+    }
     // Death: everything forgotten, the next life starts where it is.
     o.Reset();
     Check(o.Owner(0) == -1 && !step(o, kGun, 0, kLeft).autoSwitch, "reset");

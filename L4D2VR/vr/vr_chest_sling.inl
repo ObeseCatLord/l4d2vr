@@ -257,7 +257,11 @@ void VR::UpdateChestSling(C_BasePlayer* localPlayer, bool ready, const l4d2vr_ho
     // than the stowed item.)
     const l4d2vr_holster::BodyItems* const leftItems = HolsterBodyItemsFor(true);
     const l4d2vr_holster::BodyItems* const rightItems = HolsterBodyItemsFor(false);
-    grab.claimed[0] = MagazineInteractionOwnsGrip(true) || IsMagazineInteractionManualActive() ||
+    // 2.0.16 (review G2): a reload left open (magazine out) does not claim the
+    // free hand; only a magazine or shell in it does. The other hand taking the
+    // gun ends that reload (the weapon session sees the new hand).
+    grab.claimed[0] = MagazineInteractionOwnsGrip(true) || m_MagazineInteractionLeftHandHolding ||
+        IsMagazineInteractionLeftHandActive() ||
         (!HandAtStowedItem(*frame, m_LeftControllerPosAbs, occupiedMask, leftItems) &&
             l4d2vr_holster::FindZone(*frame, m_HolsterLayout, m_LeftControllerPosAbs, occupiedMask, nullptr, leftItems) !=
                 l4d2vr_holster::Zone::None);

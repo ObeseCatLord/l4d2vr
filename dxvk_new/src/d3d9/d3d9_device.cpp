@@ -451,7 +451,7 @@ namespace dxvk {
         }
 
         static void VrItemModelLabelDrawOverlaysToSubmitTargets(D3D9DeviceEx* device, VR* vr, bool manageScene = true) {
-            if (!device || !vr || !vr->m_ItemModelLabelEnabled)
+            if (!device || !vr || !vr->m_ViewmodelBoneLabelsEnabled)
                 return;
 
             IDirect3DSurface9* leftTarget = vr->m_D9LeftEyeSubmitSurface ? vr->m_D9LeftEyeSubmitSurface : vr->m_D9LeftEyeSurface;

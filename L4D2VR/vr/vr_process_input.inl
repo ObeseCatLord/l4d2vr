@@ -784,7 +784,7 @@ void VR::ProcessInput()
                 // the drawn item goes to the item hand, which must be empty too.
                 if (zone != l4d2vr_holster::Zone::None && m_HolsterGrabRequiresEmptyHand)
                 {
-                    const bool leftEmpty = !leftHeldPistol && !dualPistolsActive && !m_VrHandsTwoHandedGripActive &&
+                    const bool leftEmpty = !LeftPistolInHand() && !AkimboInHands() && !m_VrHandsTwoHandedGripActive &&
                         !m_MagazineInteractionLeftHandHolding && !IsMagazineInteractionLeftHandActive();
                     const bool itemHandEmpty = activeSlot < 0 || (ChestSlingActive() && StowedSlot() == activeSlot);
                     const char* refused = !leftEmpty ? "the hand holds something" :
@@ -797,7 +797,7 @@ void VR::ProcessInput()
                     }
                 }
                 if (zone != l4d2vr_holster::Zone::None && m_AmbidextrousItemHands &&
-                    l4d2vr_holster::SlotIndex(zone) != activeSlot && !leftHeldPistol && !dualPistolsActive &&
+                    l4d2vr_holster::SlotIndex(zone) != activeSlot && !LeftPistolInHand() && !AkimboInHands() &&
                     ItemHandReady(localPlayer, isObserverOrIdle))
                 {
                     // Ambidextrous: the hand that draws holds the item. 2.0.15

@@ -197,10 +197,15 @@ int main()
         CHECK(!report.ShouldLog(found.Key(), 1500));      // rate limited
         CHECK(report.ShouldLog(found.Key(), 3100));
         CHECK(!report.ShouldLog(found.Key(), 9000));
-        CHECK(report.ShouldLog(none.Key(), 9000) == false); // seen, not a recovery
-        CHECK(!report.ShouldLog(found.Key(), 12000));     // last logged key was "found"
+        // 2.0.16 (review H2): every loss and return of a crop gets a line.
+        CHECK(report.ShouldLog(none.Key(), 9000));
+        CHECK(!report.ShouldLog(none.Key(), 11500));
+        CHECK(report.ShouldLog(found.Key(), 12000));
+        CHECK(!report.ShouldLog(none.Key(), 12500));      // rate limited ...
+        CHECK(report.ShouldLog(none.Key(), 14100));       // ... and still lost: logged
+        CHECK(report.ShouldLog(found.Key(), 16200));
         CaptureSummary partial = found; partial.weapon = false; partial.rightW = partial.rightH = 0;
-        CHECK(report.ShouldLog(partial.Key(), 12000));
+        CHECK(report.ShouldLog(partial.Key(), 18300));
         char line[256];
         FormatCaptureSummary(line, sizeof(line), found);
         CHECK(std::string(line).find("LocalPlayer=found(health parts 3/3)") != std::string::npos);

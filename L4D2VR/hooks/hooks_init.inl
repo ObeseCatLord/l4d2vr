@@ -551,24 +551,6 @@ Hooks::Hooks(Game* game)
 		hkUpdateFlashlight.enableHook();
 	if (hkUpdateFlashlightColor.pTarget)
 		hkUpdateFlashlightColor.enableHook();
-	if (hkConVarSetValueString.pTarget)
-		hkConVarSetValueString.enableHook();
-	if (hkConVarSetValueFloat.pTarget)
-		hkConVarSetValueFloat.enableHook();
-	if (hkConVarSetValueInt.pTarget)
-		hkConVarSetValueInt.enableHook();
-	if (hkConVarPrimarySetValueString.pTarget)
-		hkConVarPrimarySetValueString.enableHook();
-	if (hkConVarPrimarySetValueFloat.pTarget)
-		hkConVarPrimarySetValueFloat.enableHook();
-	if (hkConVarPrimarySetValueInt.pTarget)
-		hkConVarPrimarySetValueInt.enableHook();
-	if (hkConVarInternalSetValueString.pTarget)
-		hkConVarInternalSetValueString.enableHook();
-	if (hkConVarInternalSetValueFloat.pTarget)
-		hkConVarInternalSetValueFloat.enableHook();
-	if (hkConVarInternalSetValueInt.pTarget)
-		hkConVarInternalSetValueInt.enableHook();
 }
 
 Hooks::~Hooks()
@@ -915,36 +897,6 @@ int Hooks::initSourceHooks()
 	{
 		LPVOID UpdateFlashlightColorAddr = (LPVOID)(m_Game->m_Offsets->UpdateFlashlightColor.address);
 		hkUpdateFlashlightColor.createHook(UpdateFlashlightColorAddr, &dUpdateFlashlightColor);
-	}
-
-	const char* conVarSamples[] = { "name", "r_shadows", "cl_ragdoll_limit" };
-	for (const char* sample : conVarSamples)
-	{
-		if (!hkConVarSetValueString.pTarget)
-		{
-			LPVOID target = m_Game->GetConVarStringSetValueTarget(sample);
-			if (target)
-				hkConVarSetValueString.createHook(target, &dConVarSetValueString);
-		}
-
-		if (!hkConVarSetValueFloat.pTarget)
-		{
-			LPVOID target = m_Game->GetConVarFloatSetValueTarget(sample);
-			if (target)
-				hkConVarSetValueFloat.createHook(target, &dConVarSetValueFloat);
-		}
-
-		if (!hkConVarSetValueInt.pTarget)
-		{
-			LPVOID target = m_Game->GetConVarIntSetValueTarget(sample);
-			if (target)
-				hkConVarSetValueInt.createHook(target, &dConVarSetValueInt);
-		}
-
-		if (hkConVarSetValueString.pTarget &&
-			hkConVarSetValueFloat.pTarget &&
-			hkConVarSetValueInt.pTarget)
-			break;
 	}
 
     LPVOID createMoveTarget = ProbeCreateMoveTarget(m_Game->m_Offsets->g_pClientMode.address);

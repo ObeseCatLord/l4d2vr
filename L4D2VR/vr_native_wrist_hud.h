@@ -477,6 +477,10 @@ namespace l4d2vr_native_wrist_hud
 
         static constexpr uint32_t kCropBits = 0x300u; // CaptureSummary::Key: a left or right crop
 
+        // 2.0.16 (review 2.0.15 H2): a crop lost or found again is always worth
+        // a line (it used to be logged only for the first cycle). A change that
+        // comes within kMinIntervalMs of the last line is logged once the
+        // interval is over, if it still holds.
         bool ShouldLog(uint32_t key, uint64_t nowMs)
         {
             if (m_HasLast && key == m_LastKey)
@@ -484,10 +488,8 @@ namespace l4d2vr_native_wrist_hud
             bool seen = false;
             for (int i = 0; i < m_SeenCount; ++i)
                 seen = seen || m_Seen[i] == key;
-            // A result seen before is only worth a line again when it brings
-            // a crop back after a logged result without one (a recovery).
-            const bool recovery = seen && (key & kCropBits) != 0 && (m_LastKey & kCropBits) == 0;
-            if (seen && !recovery)
+            const bool cropEdge = m_HasLast && ((key & kCropBits) != 0) != ((m_LastKey & kCropBits) != 0);
+            if (seen && !cropEdge)
                 return false;
             if (m_HasLast && nowMs - m_LastLogMs < kMinIntervalMs)
                 return false;

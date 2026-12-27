@@ -3974,44 +3974,6 @@ namespace
 
     static constexpr DWORD kProjectedItemLabelFvf = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
 
-static float GetProjectedItemLabelHoldSeconds(const VR* vr)
-{
-    if (!vr)
-        return 0.90f;
-
-    const float hz = (std::max)(1.0f, vr->m_ItemModelLabelMaxHz);
-    return std::clamp(20.0f / hz, 0.75f, 1.50f);
-}
-
-static bool ShouldSuppressProjectedItemLabelForMotion(const VR::ProjectedItemLabel& label, const std::chrono::steady_clock::time_point& now)
-{
-    constexpr float kItemLabelStillSeconds = 3.0f;
-
-    if (label.stableSince.time_since_epoch().count() == 0)
-        return true;
-
-    const float stableSeconds = std::chrono::duration<float>(now - label.stableSince).count();
-    return stableSeconds >= 0.0f && stableSeconds < kItemLabelStillSeconds;
-}
-
-    static int SafeGetProjectedItemLabelHighestEntityIndex(VR* vr)
-    {
-        if (!vr || !vr->m_Game || !vr->m_Game->m_ClientEntityList)
-            return 0;
-#ifdef _MSC_VER
-        __try
-        {
-            return vr->m_Game->m_ClientEntityList->GetHighestEntityIndex();
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            return 0;
-        }
-#else
-        return vr->m_Game->m_ClientEntityList->GetHighestEntityIndex();
-#endif
-    }
-
     static C_BaseEntity* SafeGetProjectedItemLabelClientEntity(VR* vr, int entityIndex)
     {
         if (!vr || !vr->m_Game || !vr->m_Game->m_ClientEntityList || entityIndex <= 0)
@@ -4027,24 +3989,6 @@ static bool ShouldSuppressProjectedItemLabelForMotion(const VR::ProjectedItemLab
         }
 #else
         return static_cast<C_BaseEntity*>(vr->m_Game->m_ClientEntityList->GetClientEntity(entityIndex));
-#endif
-    }
-
-    static const char* SafeGetProjectedItemLabelNetworkClassName(const VR* vr, const C_BaseEntity* entity)
-    {
-        if (!vr || !vr->m_Game || !entity)
-            return nullptr;
-#ifdef _MSC_VER
-        __try
-        {
-            return vr->m_Game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(const_cast<C_BaseEntity*>(entity)));
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            return nullptr;
-        }
-#else
-        return vr->m_Game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(const_cast<C_BaseEntity*>(entity)));
 #endif
     }
 
@@ -4068,155 +4012,6 @@ static bool ShouldSuppressProjectedItemLabelForMotion(const VR::ProjectedItemLab
         out = const_cast<C_BaseEntity*>(entity)->GetAbsOrigin();
         return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
 #endif
-    }
-
-    static bool SafeGetProjectedItemLabelInt32(const C_BaseEntity* entity, int offset, int& out)
-    {
-        out = 0;
-        if (!entity || offset < 0)
-            return false;
-        const auto* base = reinterpret_cast<const unsigned char*>(entity);
-        return SafeReadInt(base, offset, out);
-    }
-
-    class IClientRenderableProjectedItemLabelProbe
-    {
-    public:
-        virtual void* GetIClientUnknown() = 0;
-        virtual const Vector& GetRenderOrigin() = 0;
-        virtual const QAngle& GetRenderAngles() = 0;
-        virtual bool ShouldDraw() = 0;
-        virtual int GetRenderFlags() = 0;
-        virtual void Unused() const = 0;
-        virtual void* GetShadowHandle() const = 0;
-        virtual void* RenderHandle() = 0;
-        virtual void* GetModel() const = 0;
-    };
-
-    static bool SafeGetProjectedItemLabelRenderableOriginAndShouldDraw(
-        VR* vr,
-        const C_BaseEntity* entity,
-        Vector& outOrigin,
-        bool& outShouldDraw)
-    {
-        outOrigin = Vector();
-        outShouldDraw = false;
-        if (!vr || !vr->m_Game || !entity)
-            return false;
-
-        // DT_BaseEntity::m_fEffects. EF_NODRAW means the renderable should not be used as a label anchor.
-        static constexpr int kProjectedItemLabelBaseEntityEffectsOffset = 0x0E0;
-        static constexpr int kProjectedItemLabelEffectNoDraw = 0x020;
-        int effects = 0;
-        if (SafeGetProjectedItemLabelInt32(entity, kProjectedItemLabelBaseEntityEffectsOffset, effects) &&
-            (effects & kProjectedItemLabelEffectNoDraw) != 0)
-        {
-            return false;
-        }
-
-#ifdef _MSC_VER
-        __try
-        {
-            void* renderableVoid = const_cast<C_BaseEntity*>(entity)->GetClientRenderable();
-            if (!renderableVoid)
-                return false;
-
-            auto* renderable = reinterpret_cast<IClientRenderableProjectedItemLabelProbe*>(renderableVoid);
-            outShouldDraw = renderable->ShouldDraw();
-            const Vector& renderOrigin = renderable->GetRenderOrigin();
-            outOrigin = renderOrigin;
-            return std::isfinite(outOrigin.x) && std::isfinite(outOrigin.y) && std::isfinite(outOrigin.z);
-        }
-        __except (EXCEPTION_EXECUTE_HANDLER)
-        {
-            outOrigin = Vector();
-            outShouldDraw = false;
-            return false;
-        }
-#else
-        void* renderableVoid = const_cast<C_BaseEntity*>(entity)->GetClientRenderable();
-        if (!renderableVoid)
-            return false;
-
-        auto* renderable = reinterpret_cast<IClientRenderableProjectedItemLabelProbe*>(renderableVoid);
-        outShouldDraw = renderable->ShouldDraw();
-        const Vector& renderOrigin = renderable->GetRenderOrigin();
-        outOrigin = renderOrigin;
-        return std::isfinite(outOrigin.x) && std::isfinite(outOrigin.y) && std::isfinite(outOrigin.z);
-#endif
-    }
-
-    static bool IsProjectedItemLabelAlivePlayer(VR* vr, const C_BaseEntity* entity)
-    {
-        if (!vr || !vr->m_Game || !entity)
-            return false;
-
-        const char* playerClass = SafeGetProjectedItemLabelNetworkClassName(vr, entity);
-        if (!playerClass)
-            return false;
-
-        if (std::strcmp(playerClass, "CTerrorPlayer") != 0 &&
-            std::strcmp(playerClass, "C_TerrorPlayer") != 0)
-        {
-            return false;
-        }
-
-        return vr->IsEntityAlive(entity);
-    }
-
-    static bool ShouldSuppressProjectedItemLabelNearPlayer(VR* vr, const Vector& worldPos)
-    {
-        if (!vr || !vr->m_Game || !vr->m_Game->m_ClientEntityList)
-            return false;
-
-        const float suppressRadius = std::max(0.0f, vr->m_ItemModelLabelPlayerSuppressRadius);
-        if (suppressRadius <= 0.0f)
-            return false;
-
-        const float suppressMinZ = (std::min)(vr->m_ItemModelLabelPlayerSuppressMinZ, vr->m_ItemModelLabelPlayerSuppressMaxZ);
-        const float suppressMaxZ = (std::max)(vr->m_ItemModelLabelPlayerSuppressMinZ, vr->m_ItemModelLabelPlayerSuppressMaxZ);
-        const float suppressRadiusSq = suppressRadius * suppressRadius;
-        const auto isWithinSuppressVolume = [&](const Vector& anchor, float radiusSq, float minZ, float maxZ) -> bool
-            {
-                const Vector delta = worldPos - anchor;
-                const float horizontalDistSq = delta.x * delta.x + delta.y * delta.y;
-                return horizontalDistSq <= radiusSq && delta.z >= minZ && delta.z <= maxZ;
-            };
-
-        const int localPlayerIndex =
-            (vr->m_Game->m_EngineClient != nullptr) ? vr->m_Game->m_EngineClient->GetLocalPlayer() : -1;
-        const int maxEntityIndex = (std::min)(32, SafeGetProjectedItemLabelHighestEntityIndex(vr));
-        for (int entityIndex = 1; entityIndex <= maxEntityIndex; ++entityIndex)
-        {
-            C_BaseEntity* player = SafeGetProjectedItemLabelClientEntity(vr, entityIndex);
-            if (!player || !IsProjectedItemLabelAlivePlayer(vr, player))
-                continue;
-
-            Vector playerOrigin{};
-            bool playerShouldDraw = false;
-            const bool hasRenderableOrigin =
-                SafeGetProjectedItemLabelRenderableOriginAndShouldDraw(vr, player, playerOrigin, playerShouldDraw);
-            if (!hasRenderableOrigin && !SafeGetProjectedItemLabelAbsOrigin(player, playerOrigin))
-                continue;
-
-            if (isWithinSuppressVolume(playerOrigin, suppressRadiusSq, suppressMinZ, suppressMaxZ))
-            {
-                return true;
-            }
-
-            if (entityIndex == localPlayerIndex)
-            {
-                const float localRadius = (std::min)(48.0f, suppressRadius);
-                if (localRadius > 0.0f)
-                {
-                    const float localRadiusSq = localRadius * localRadius;
-                    if (isWithinSuppressVolume(vr->m_HmdPosAbs, localRadiusSq, -48.0f, 48.0f))
-                        return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     static int EstimateProjectedItemLabelWidth(const std::string& text, int fontPx)
@@ -4254,32 +4049,6 @@ static bool ShouldSuppressProjectedItemLabelForMotion(const VR::ProjectedItemLab
         key.push_back('|');
         key.append(text);
         return key;
-    }
-
-    static bool GetProjectedItemLabelColor(VR::ItemModelLabelCategory category, Rgba& outColor)
-    {
-        switch (category)
-        {
-        case VR::ItemModelLabelCategory::Firearm:
-            outColor = { 255, 220, 96, 255 };
-            return true;
-        case VR::ItemModelLabelCategory::Melee:
-            outColor = { 255, 150, 72, 255 };
-            return true;
-        case VR::ItemModelLabelCategory::Throwable:
-            outColor = { 96, 255, 180, 255 };
-            return true;
-        case VR::ItemModelLabelCategory::MedicalPack:
-            outColor = { 255, 96, 96, 255 };
-            return true;
-        case VR::ItemModelLabelCategory::Medicine:
-            outColor = { 96, 180, 255, 255 };
-            return true;
-        default:
-            break;
-        }
-
-        return false;
     }
 
 
@@ -7161,13 +6930,6 @@ IDirect3DTexture9* VR::GetOrCreateProjectedItemLabelTexture(
         nullptr);
     if (FAILED(createHr) || !texture)
     {
-        if (m_ItemModelLabelDebugLog)
-            Game::logMsg(
-                "[VR][ItemLabel][d3d] CreateTexture failed hr=0x%08X label=%s size=%dx%d",
-                static_cast<unsigned int>(createHr),
-                text.c_str(),
-                width,
-                height);
         return nullptr;
     }
 
@@ -7175,13 +6937,6 @@ IDirect3DTexture9* VR::GetOrCreateProjectedItemLabelTexture(
     const HRESULT lockHr = texture->LockRect(0, &lockedRect, nullptr, D3DLOCK_DISCARD);
     if (FAILED(lockHr) || !lockedRect.pBits)
     {
-        if (m_ItemModelLabelDebugLog)
-            Game::logMsg(
-                "[VR][ItemLabel][d3d] LockRect failed hr=0x%08X label=%s size=%dx%d",
-                static_cast<unsigned int>(lockHr),
-                text.c_str(),
-                width,
-                height);
         texture->Release();
         return nullptr;
     }
@@ -7208,6 +6963,8 @@ IDirect3DTexture9* VR::GetOrCreateProjectedItemLabelTexture(
     return cached.texture;
 }
 
+// The weapon bone names of the reload tuning tools (ViewmodelBoneLabelsEnabled);
+// the item names over world items were removed in 2.0.13.
 void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSetup& view, int eyeIndex)
 {
     const int queueMode = (m_Game != nullptr) ? m_Game->GetMatQueueMode() : 0;
@@ -7230,58 +6987,27 @@ void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSe
         return;
     }
 
-    const auto now = std::chrono::steady_clock::now();
-    std::vector<ProjectedViewmodelBoneLabel> viewmodelBoneLabels;
-    const bool calibrationOverlayActive =
-        m_MagazineInteractionCalibrationOverlayActive.load(std::memory_order_relaxed);
-    const bool viewmodelBoneLabelsRequested =
-        m_ViewmodelBoneLabelsEnabled && !calibrationOverlayActive;
-    if (viewmodelBoneLabelsRequested)
-    {
-        std::lock_guard<std::mutex> lock(m_ViewmodelBoneLabelMutex);
-        viewmodelBoneLabels = m_ViewmodelBoneLabels;
-    }
-    else
-    {
-        std::lock_guard<std::mutex> lock(m_ViewmodelBoneLabelMutex);
-        m_ViewmodelBoneLabels.clear();
-    }
-
-    const bool itemLabelsActive = m_ItemModelLabelEnabled;
-    const bool viewmodelBoneLabelsActive = viewmodelBoneLabelsRequested && !viewmodelBoneLabels.empty();
-    if (!m_Game || !m_Game->m_EngineClient || !m_Game->m_EngineClient->IsInGame() ||
-        (!itemLabelsActive && !viewmodelBoneLabelsActive))
-    {
-        if (!itemLabelsActive)
-            m_ProjectedItemLabels.clear();
-        ClearQueuedProjectedItemLabels();
-        return;
-    }
-
-    if (!itemLabelsActive)
-        m_ProjectedItemLabels.clear();
-
-    if (!queued)
-        ClearQueuedProjectedItemLabels();
-
-    if (itemLabelsActive)
-    {
-        const float holdSeconds = GetProjectedItemLabelHoldSeconds(this);
-        for (auto it = m_ProjectedItemLabels.begin(); it != m_ProjectedItemLabels.end();)
-        {
-            const float ageSeconds = std::chrono::duration<float>(now - it->second.lastSeen).count();
-            if (ageSeconds < 0.0f || ageSeconds > holdSeconds)
-                it = m_ProjectedItemLabels.erase(it);
-            else
-                ++it;
-        }
-    }
-
-    if (m_ProjectedItemLabels.empty() && !viewmodelBoneLabelsActive)
+    const bool viewmodelBoneLabelsRequested = m_ViewmodelBoneLabelsEnabled &&
+        !m_MagazineInteractionCalibrationOverlayActive.load(std::memory_order_relaxed);
+    if (!viewmodelBoneLabelsRequested)
     {
         clearQueuedEye();
         return;
     }
+
+    const auto now = std::chrono::steady_clock::now();
+    std::vector<ProjectedViewmodelBoneLabel> viewmodelBoneLabels;
+    {
+        std::lock_guard<std::mutex> lock(m_ViewmodelBoneLabelMutex);
+        viewmodelBoneLabels = m_ViewmodelBoneLabels;
+    }
+    if (viewmodelBoneLabels.empty() || !m_Game || !m_Game->m_EngineClient || !m_Game->m_EngineClient->IsInGame())
+    {
+        ClearQueuedProjectedItemLabels();
+        return;
+    }
+    if (!queued)
+        ClearQueuedProjectedItemLabels();
 
     int screenWidth = view.width;
     int screenHeight = view.height;
@@ -7322,109 +7048,39 @@ void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSe
         int screenX = 0;
         int screenY = 0;
         float depth = 0.0f;
-        const ProjectedItemLabel* label = nullptr;
-        std::string directText;
-        Rgba directColor{ 255, 255, 255, 255 };
+        std::string text;
+        Rgba color{ 255, 255, 255, 255 };
         float textScale = 1.0f;
-        bool direct = false;
     };
 
     std::vector<VisibleProjectedItemLabel> visibleLabels;
-    visibleLabels.reserve(m_ProjectedItemLabels.size() + viewmodelBoneLabels.size());
+    visibleLabels.reserve(viewmodelBoneLabels.size());
 
-    if (itemLabelsActive)
+    for (const ProjectedViewmodelBoneLabel& projected : viewmodelBoneLabels)
     {
-        for (const auto& pair : m_ProjectedItemLabels)
-        {
-            const ProjectedItemLabel& projected = pair.second;
-            if (ShouldSuppressProjectedItemLabelForMotion(projected, now))
-                continue;
+        if (projected.label.empty())
+            continue;
 
-            if (ShouldSuppressProjectedItemLabelNearPlayer(this, projected.worldPos))
-                continue;
+        float screenX = 0.0f;
+        float screenY = 0.0f;
+        float depth = 0.0f;
+        if (!VR_ProjectAimLinePointToView(view, forward, right, up, projected.worldPos, tanHalfFovX, tanHalfFovY, screenX, screenY, depth))
+            continue;
+        if (depth <= 0.25f)
+            continue;
 
-            const float maxDistance = std::max(0.0f, m_ItemModelLabelMaxDistance);
-            if (maxDistance > 0.0f)
-            {
-                const Vector deltaFromView = projected.worldPos - view.origin;
-                if (deltaFromView.LengthSqr() > (maxDistance * maxDistance))
-                    continue;
-            }
-
-            float screenX = 0.0f;
-            float screenY = 0.0f;
-            float depth = 0.0f;
-            if (!VR_ProjectAimLinePointToView(view, forward, right, up, projected.worldPos, tanHalfFovX, tanHalfFovY, screenX, screenY, depth))
-                continue;
-            if (depth <= std::max(view.zNear, 1.0f))
-                continue;
-
-            VisibleProjectedItemLabel candidate{
-                static_cast<int>(std::lround(screenX)),
-                static_cast<int>(std::lround(screenY)),
-                depth,
-                &projected
-            };
-
-            bool suppressedDuplicate = false;
-            if (projected.category == ItemModelLabelCategory::Firearm ||
-                projected.category == ItemModelLabelCategory::Melee)
-            {
-                for (VisibleProjectedItemLabel& existing : visibleLabels)
-                {
-                    if (existing.direct || !existing.label || existing.label->category != projected.category)
-                        continue;
-
-                    const Vector delta = existing.label->worldPos - projected.worldPos;
-                    const float horizontalDistSq = delta.x * delta.x + delta.y * delta.y;
-                    if (horizontalDistSq > (18.0f * 18.0f) || std::fabs(delta.z) > 28.0f)
-                        continue;
-
-                    if (projected.worldPos.z > existing.label->worldPos.z + 0.25f ||
-                        (std::fabs(projected.worldPos.z - existing.label->worldPos.z) <= 0.25f && candidate.depth < existing.depth))
-                    {
-                        existing = candidate;
-                    }
-
-                    suppressedDuplicate = true;
-                    break;
-                }
-            }
-
-            if (!suppressedDuplicate)
-                visibleLabels.push_back(candidate);
-        }
-    }
-
-    if (viewmodelBoneLabelsActive)
-    {
-        for (const ProjectedViewmodelBoneLabel& projected : viewmodelBoneLabels)
-        {
-            if (projected.label.empty())
-                continue;
-
-            float screenX = 0.0f;
-            float screenY = 0.0f;
-            float depth = 0.0f;
-            if (!VR_ProjectAimLinePointToView(view, forward, right, up, projected.worldPos, tanHalfFovX, tanHalfFovY, screenX, screenY, depth))
-                continue;
-            if (depth <= 0.25f)
-                continue;
-
-            VisibleProjectedItemLabel candidate{};
-            candidate.screenX = static_cast<int>(std::lround(screenX));
-            candidate.screenY = static_cast<int>(std::lround(screenY));
-            candidate.depth = depth;
-            candidate.directText = projected.label;
-            candidate.directColor = projected.highlighted
-                ? Rgba{ 120, 220, 255, 255 }
-                : projected.hasName
-                ? Rgba{ 255, 216, 64, 255 }
-                : Rgba{ 80, 220, 255, 255 };
-            candidate.textScale = projected.highlighted ? 1.05f : 0.82f;
-            candidate.direct = true;
-            visibleLabels.push_back(std::move(candidate));
-        }
+        VisibleProjectedItemLabel candidate{};
+        candidate.screenX = static_cast<int>(std::lround(screenX));
+        candidate.screenY = static_cast<int>(std::lround(screenY));
+        candidate.depth = depth;
+        candidate.text = projected.label;
+        candidate.color = projected.highlighted
+            ? Rgba{ 120, 220, 255, 255 }
+            : projected.hasName
+            ? Rgba{ 255, 216, 64, 255 }
+            : Rgba{ 80, 220, 255, 255 };
+        candidate.textScale = projected.highlighted ? 1.05f : 0.82f;
+        visibleLabels.push_back(std::move(candidate));
     }
 
     if (visibleLabels.empty())
@@ -7441,9 +7097,7 @@ void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSe
             return lhs.depth < rhs.depth;
         });
 
-    const size_t maxProjectedItemLabelsPerEye = viewmodelBoneLabelsActive
-        ? static_cast<size_t>(96)
-        : static_cast<size_t>(std::clamp(m_ItemModelLabelMaxVisiblePerEye, 1, 64));
+    constexpr size_t maxProjectedItemLabelsPerEye = 96;
     if (visibleLabels.size() > maxProjectedItemLabelsPerEye)
         visibleLabels.resize(maxProjectedItemLabelsPerEye);
 
@@ -7461,21 +7115,14 @@ void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSe
         queuedDraws.reserve(visibleLabels.size());
         for (const VisibleProjectedItemLabel& visible : visibleLabels)
         {
-            if (!visible.direct && !visible.label)
-                continue;
-
-            const std::string& text = visible.direct ? visible.directText : visible.label->label;
+            const std::string& text = visible.text;
             if (text.empty())
                 continue;
 
-            Rgba color = visible.direct ? visible.directColor : Rgba{};
-            if (!visible.direct && !GetProjectedItemLabelColor(visible.label->category, color))
-                continue;
+            const Rgba color = visible.color;
 
-            const float textScale = visible.direct
-                ? std::clamp(visible.textScale, 0.25f, 4.0f)
-                : std::clamp(m_ItemModelLabelTextScale, 0.25f, 4.0f);
-            const float worldTextHeight = (visible.direct ? 6.0f : 9.0f) * textScale;
+            const float textScale = std::clamp(visible.textScale, 0.25f, 4.0f);
+            const float worldTextHeight = 6.0f * textScale;
             int fontPx = static_cast<int>(std::lround((worldTextHeight / (visible.depth * tanHalfFovY * 2.0f)) * static_cast<float>(screenHeight)));
             const bool hasNonAscii = ContainsNonAscii(text.c_str());
             const int minFontPx = (std::max)(6, static_cast<int>(std::lround((hasNonAscii ? 12.0f : 10.0f) * textScale)));
@@ -7502,8 +7149,6 @@ void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSe
     IDirect3DDevice9* device = GetKillIndicatorD3DDevice(this);
     if (!device)
     {
-        if (m_ItemModelLabelDebugLog)
-            Game::logMsg("[VR][ItemLabel][d3d] no D3D device during draw");
         return;
     }
 
@@ -7554,21 +7199,14 @@ void VR::DrawProjectedItemLabels(IMatRenderContext* renderContext, const CViewSe
 
     for (const VisibleProjectedItemLabel& visible : visibleLabels)
     {
-        if (!visible.direct && !visible.label)
-            continue;
-
-        const std::string& text = visible.direct ? visible.directText : visible.label->label;
+        const std::string& text = visible.text;
         if (text.empty())
             continue;
 
-        Rgba color = visible.direct ? visible.directColor : Rgba{};
-        if (!visible.direct && !GetProjectedItemLabelColor(visible.label->category, color))
-            continue;
+        const Rgba color = visible.color;
 
-        const float textScale = visible.direct
-            ? std::clamp(visible.textScale, 0.25f, 4.0f)
-            : std::clamp(m_ItemModelLabelTextScale, 0.25f, 4.0f);
-        const float worldTextHeight = (visible.direct ? 6.0f : 9.0f) * textScale;
+        const float textScale = std::clamp(visible.textScale, 0.25f, 4.0f);
+        const float worldTextHeight = 6.0f * textScale;
         int fontPx = static_cast<int>(std::lround((worldTextHeight / (visible.depth * tanHalfFovY * 2.0f)) * static_cast<float>(screenHeight)));
         const bool hasNonAscii = ContainsNonAscii(text.c_str());
         const int minFontPx = (std::max)(6, static_cast<int>(std::lround((hasNonAscii ? 12.0f : 10.0f) * textScale)));

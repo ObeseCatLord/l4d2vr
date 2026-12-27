@@ -16,6 +16,7 @@
 #include "vr_controller_identity.h"
 #include "vr_weapon_calibration.h"
 #include "vr_scope_optics.h"
+#include "vr_vpk_index.h"
 #include "vr_weapon_models.h"
 #include "vr_magazine_policy.h"
 #include "vr_reload_rules.h"
@@ -1350,7 +1351,9 @@ public:
 	std::uintptr_t m_EffectiveAttackRangeDebugLastEntity = 0;
 	std::chrono::steady_clock::time_point m_EffectiveAttackRangeDebugLastLog{};
 	bool m_EffectiveAttackRangeWeaponDataLoaded = false;
-	std::chrono::steady_clock::time_point m_EffectiveAttackRangeWeaponDataLastLoad{};
+	bool m_EffectiveAttackRangeWeaponDataValid = false;
+	struct EffectiveAttackRangeLoad;   // the worker's result (vr_aiming.inl)
+	std::shared_ptr<EffectiveAttackRangeLoad> m_EffectiveAttackRangeLoad{};
 	std::array<EffectiveAttackRangeWeaponData, 64> m_EffectiveAttackRangeWeaponData{};
 	bool m_GameLaserSightBeamEnabled = true;
 	bool m_GameLaserSightReplaceParticle = true;
@@ -1942,6 +1945,18 @@ public:
     {
         const uintptr_t slung = m_ChestSlungWeapon.load(std::memory_order_acquire);
         return slung != 0u && slung == activeWeapon;
+    }
+    // 2.0.16 (review 2.0.15 G1): the pistols are the active weapon AND in the
+    // hands. A pair (or a left-held pistol) put away on the hip leaves both
+    // hands empty, although the game still calls it the active weapon.
+    bool AkimboInHands() const { return m_DualPistolsActive.load(std::memory_order_acquire) && !ChestSlingActive(); }
+    bool LeftPistolInHand() const { return m_LeftHandPistolActive.load(std::memory_order_acquire) && !ChestSlingActive(); }
+    // Where the drawn gun hand sits on its controller (metres: right, up,
+    // back), with the same choice of hand as ItemHandTargetWorld (review F2).
+    const Vector& GunHandPoseOffsetMeters() const
+    {
+        return ItemHandIsPhysicalLeft() && ItemHandMirrorWanted() ? m_NativeViewmodelLeftHandPoseOffsetMeters
+            : m_NativeViewmodelRightHandPoseOffsetMeters;
     }
     // Forefront: a sidearm or melee weapon let go near the body goes back to
     // its hip holster (HolsterEmptyHands). True when it was stowed.
@@ -4357,33 +4372,6 @@ public:
 		Count
 	};
 
-	enum class ItemModelLabelCategory
-	{
-		None = 0,
-		Firearm,
-		Melee,
-		Throwable,
-		MedicalPack,
-		Medicine
-	};
-
-	struct ItemModelLabelInfo
-	{
-		ItemModelLabelCategory category = ItemModelLabelCategory::None;
-		std::string label;
-	};
-
-	struct ProjectedItemLabel
-	{
-		Vector worldPos = { 0,0,0 };
-		Vector stableAnchorWorldPos = { 0,0,0 };
-		ItemModelLabelCategory category = ItemModelLabelCategory::None;
-		std::string label;
-		int sourceEntityIndex = 0;
-		std::chrono::steady_clock::time_point lastSeen{};
-		std::chrono::steady_clock::time_point stableSince{};
-	};
-
 	struct ProjectedViewmodelBoneLabel
 	{
 		Vector worldPos = { 0,0,0 };
@@ -5011,63 +4999,19 @@ public:
 	float m_SpecialInfectedBlindSpotWarningDuration = 0.5f;
 	bool m_SpecialInfectedBlindSpotWarningActive = false;
 	std::chrono::steady_clock::time_point m_LastSpecialInfectedWarningTime{};
-	// Special infected intent sense: warn when a special infected targets or clearly looks at the local player.
-	// Uses CTerrorPlayer handle netvars from offsets.txt first, then an optional angle/LOS fallback.
-	static constexpr int kSpecialIntentTongueVictimOffset = 0x1F68;
-	static constexpr int kSpecialIntentPounceVictimOffset = 0x2728;
-	static constexpr int kSpecialIntentJockeyVictimOffset = 0x2748;
-	static constexpr int kSpecialIntentCarryVictimOffset = 0x2718;
-	static constexpr int kSpecialIntentPummelVictimOffset = 0x271C;
-	static constexpr int kSpecialIntentQueuedPummelVictimOffset = 0x2724;
-	static constexpr int kSpecialIntentLookatPlayerOffset = 0x2924;
-	static constexpr int kSpecialIntentAngRotationOffset = 0x118;
-	bool m_SpecialInfectedIntentSenseEnabled = false;
-	bool m_SpecialInfectedIntentSenseHudEnabled = true;
-	bool m_SpecialInfectedIntentSenseHapticsEnabled = true;
-	bool m_SpecialInfectedIntentSenseUseLookFallback = true;
-	// If false, suppress front/front-left/front-right alerts except selected high-priority intent threats.
-	bool m_SpecialInfectedIntentSenseWarnFront = false;
-	float m_SpecialInfectedIntentSenseDistance = 1200.0f;
-	float m_SpecialInfectedIntentSenseLookDot = 0.88f;
-	float m_SpecialInfectedIntentSenseCooldownSeconds = 1.25f;
-	float m_SpecialInfectedIntentSenseMaxContinuousVisibleSeconds = 30.0f;
+	// Placement and size of the L4D2VR notice panel (top right of the HUD).
 	float m_SpecialInfectedIntentSenseHudWidthMeters = 0.46f;
 	float m_SpecialInfectedIntentSenseHudMarginXMeters = 0.025f;
 	float m_SpecialInfectedIntentSenseHudMarginYMeters = 0.025f;
 	int m_SpecialInfectedIntentSenseHudMaxLines = 4;
-	float m_SpecialInfectedIntentSenseHapticDuration = 0.045f;
-	float m_SpecialInfectedIntentSenseHapticFrequency = 120.0f;
-	float m_SpecialInfectedIntentSenseHapticAmplitude = 0.38f;
-	std::chrono::steady_clock::time_point m_LastSpecialInfectedIntentSenseAlertTime{};
-	std::unordered_map<int, std::chrono::steady_clock::time_point> m_LastSpecialInfectedIntentSenseEntityAlertTime{};
-	struct SpecialInfectedIntentSenseThreat
-	{
-		SpecialInfectedType type = SpecialInfectedType::None;
-		std::string directionText;
-		float distanceMeters = 0.0f;
-		float rightBias = 0.0f;
-		bool front = false;
-		uint32_t scanRevision = 0;
-		std::chrono::steady_clock::time_point firstSeen{};
-		std::chrono::steady_clock::time_point lastSeen{};
-		Vector lastOrigin{ 0.0f, 0.0f, 0.0f };
-		std::chrono::steady_clock::time_point stationarySince{};
-		bool hasLastOrigin = false;
-		bool suppressedByLongTrack = false;
-		bool suppressedByStationaryOrigin = false;
-	};
-	// Intent-sense HUD text is rendered through a standalone OpenVR overlay.
+	// The L4D2VR notice panel (gameplay mode, a gun out of ammo): the overlay of the removed
+	// special-infected "intent sense" HUD, whose name it keeps. A standalone OpenVR overlay.
 	// Do not use engine DebugOverlay screen text here: that call path can crash on L4D2's VDebugOverlay build.
 	struct SpecialInfectedIntentSenseHudLine
 	{
 		std::string text;
 		RgbColor color{ 255, 238, 218 };
 	};
-	std::mutex m_SpecialInfectedIntentSenseHudMutex{};
-	std::unordered_map<int, SpecialInfectedIntentSenseThreat> m_SpecialInfectedIntentSenseThreats{};
-	std::vector<SpecialInfectedIntentSenseHudLine> m_SpecialInfectedIntentSenseHudLines{};
-	uint32_t m_SpecialInfectedIntentSenseScanRevision = 0;
-	int m_SpecialInfectedIntentSenseHudRevision = 0;
 	struct SpecialInfectedDodgeThreat
 	{
 		Vector origin{ 0.0f, 0.0f, 0.0f };
@@ -5135,24 +5079,6 @@ public:
 	bool m_SpecialInfectedWarningAttack2CmdOwned = false;
 	bool m_SpecialInfectedWarningJumpCmdOwned = false;
 	std::chrono::steady_clock::time_point m_SpecialInfectedWarningNextActionTime{};
-	bool m_ItemModelLabelEnabled = false;
-	bool m_ItemModelLabelShowWeapons = true;
-	bool m_ItemModelLabelShowThrowables = true;
-	bool m_ItemModelLabelShowMedical = true;
-	bool m_ItemModelLabelDebugLog = false;
-	// Comma-separated exact display-text blacklist parsed from ItemModelLabelBlacklist.
-	// Tokens are trimmed and compared case-insensitively for ASCII text.
-	std::unordered_set<std::string> m_ItemModelLabelBlacklist{};
-	float m_ItemModelLabelMaxHz = 60.0f;
-	float m_ItemModelLabelScanHz = 6.0f;
-	float m_ItemModelLabelTextScale = 1.0f;
-	float m_ItemModelLabelMaxDistance = 4096.0f;
-	int m_ItemModelLabelMaxVisiblePerEye = 18;
-	float m_ItemModelLabelPlayerSuppressRadius = 96.0f;
-	float m_ItemModelLabelPlayerSuppressMinZ = -32.0f;
-	float m_ItemModelLabelPlayerSuppressMaxZ = 128.0f;
-	mutable std::unordered_map<int, std::chrono::steady_clock::time_point> m_LastItemModelLabelTime{};
-	std::unordered_map<int, ProjectedItemLabel> m_ProjectedItemLabels{};
 	std::unordered_map<std::string, CachedProjectedItemLabelTexture> m_ItemLabelTextureCache{};
 	mutable std::recursive_mutex m_ItemLabelTextureCacheMutex{};
 	mutable std::mutex m_QueuedProjectedItemLabelMutex{};
@@ -5795,8 +5721,6 @@ public:
 	bool IsLocalPlayerEntityIndex(int entityIndex) const;
 	SpecialInfectedType GetSpecialInfectedType(const C_BaseEntity* entity) const;
 	SpecialInfectedType GetSpecialInfectedTypeFromModel(const std::string& modelName) const;
-	bool TryGetItemModelLabelInfo(const std::string& modelName, ItemModelLabelInfo& out) const;
-	bool IsItemModelLabelBlacklisted(const std::string& label) const;
 	bool IsEntityAlive(const C_BaseEntity* entity) const;
 	Vector GetAimRenderCameraDelta() const;
 	void ApplyRoomscale1To1Move(CUserCmd* cmd, float inputSampleTime, bool controlLocomotionActive);

@@ -942,6 +942,86 @@ namespace
         Expect(w.mod.m_GripTogglePickupSerial == before, "Use on a magnum: no hand contact pickup was requested");
     }
 
+    World SmallWorld()
+    {
+        World w{};
+        w.game.rules.latencyMs = 157;
+        sim::Config cfg{};
+        cfg.fix15 = true;
+        w.mod.Configure(cfg);
+        return w;
+    }
+
+    // 2.0.16 (review 2.0.15 C1): the pistol drawn instead of a refused empty
+    // long gun lands in the hand that squeezed, not in the pistol's old hand.
+    void CheckRefusedGunSubstituteHand()
+    {
+        for (int hand = 0; hand < 2; ++hand)
+        {
+            World w = SmallWorld();
+            w.game.Give(sim::kPills, 1, 0);
+            w.game.Give(sim::kPistol, 15, -1);
+            w.game.Give(sim::kRifle, 0, 0);
+            Run(w, 500u);
+            // The other hand owns the pistol; then the pills are put away: both hands empty.
+            Apply(w, Event{ Ev::Tap, 1, static_cast<int>(Loc::Zone4) });
+            Run(w, 2000u);
+            Apply(w, Event{ Ev::Tap, 1 - hand, static_cast<int>(Loc::Zone1) });
+            Run(w, 2000u);
+            Expect(w.game.ActiveWeaponId() == sim::kPistol && w.mod.ItemPhys() == 1 - hand, "C1 setup: the other hand drew the pistol");
+            Apply(w, Event{ Ev::Tap, 1 - hand, static_cast<int>(Loc::Zone1) });
+            Run(w, 2000u);
+            Apply(w, Event{ Ev::Tap, 1, static_cast<int>(Loc::Zone4) });
+            Run(w, 2000u);
+            Apply(w, Event{ Ev::Tap, 1, static_cast<int>(Loc::Zone4) });
+            Run(w, 2000u);
+            Expect(w.game.ActiveWeaponId() == sim::kPills && Stowed(w), "C1 setup: the pills are active and put away");
+            Apply(w, Event{ Ev::Tap, hand, static_cast<int>(Loc::Zone0) });
+            Run(w, 4000u);
+            Expect(w.game.ActiveWeaponId() == sim::kPistol && !Stowed(w), "C1: the refused rifle gives the pistol instead");
+            Expect(w.mod.ItemPhys() == hand, hand == 0 ? "C1: the left hand squeezed, the pistol is in the left hand"
+                : "C1: the right hand squeezed, the pistol is in the right hand");
+        }
+    }
+
+    // 2.0.16 (review 2.0.15 G1): a pair of pistols put away on the hip leaves
+    // both hands empty; the left hand draws, and either hand takes the pair back.
+    void CheckAkimboPutAway()
+    {
+        auto pair = []()
+        {
+            World w = SmallWorld();
+            w.game.Give(sim::kPistol, 30, -1);
+            w.game.FindMutable(w.game.active)->dual = true;
+            w.game.Give(sim::kMedkit, 1, 0);
+            w.game.Give(sim::kRifle, 30, 90);
+            Run(w, 500u);
+            return w;
+        };
+        World w = pair();
+        Expect(w.mod.AkimboInHands() && w.mod.m_DualTriggerRouterEligible, "akimbo: both hands hold a pistol");
+        Apply(w, Event{ Ev::Tap, 0, static_cast<int>(Loc::Zone3) });
+        Run(w, 2000u);
+        Expect(w.game.ActiveWeaponId() == sim::kPistol, "akimbo: the left hand holds a pistol, it draws nothing");
+        Apply(w, Event{ Ev::Tap, 1, static_cast<int>(Loc::Zone1) });
+        Run(w, 2000u);
+        Expect(Stowed(w) && !w.mod.AkimboInHands(), "akimbo: the squeeze at the hip puts the pair away");
+        Expect(!w.mod.m_DualTriggerRouterEligible, "akimbo put away: a trigger neither fires nor turns the view");
+        World taken = w;
+        Apply(w, Event{ Ev::Tap, 0, static_cast<int>(Loc::Zone3) });
+        Run(w, 2000u);
+        Expect(w.game.ActiveWeaponId() == sim::kMedkit && w.mod.ItemPhys() == 0, "akimbo put away: the empty left hand draws the kit");
+        for (int hand = 0; hand < 2; ++hand)
+        {
+            World back = taken;
+            Apply(back, Event{ Ev::Tap, hand, static_cast<int>(Loc::Zone1) });
+            Run(back, 2000u);
+            Expect(!Stowed(back) && back.game.ActiveWeaponId() == sim::kPistol && back.mod.AkimboInHands() &&
+                back.mod.m_DualTriggerRouterEligible, hand == 0 ? "akimbo: the left hand takes the pair back"
+                : "akimbo: the right hand takes the pair back");
+        }
+    }
+
     const char* const kKnownViolations[] = {
 #include "ownership_sim/known_violations.inc"
     };
@@ -1057,6 +1137,8 @@ int main(int argc, char** argv)
     CalibrationChainsawOwned();
     CheckHoldGripFreeDraw();
     CheckUsePickupIsVanilla();
+    CheckRefusedGunSubstituteHand();
+    CheckAkimboPutAway();
     if (g_failures)
     {
         std::printf("vr_ownership_composed_tests: calibration failed (%d of %d checks); nothing enumerated\n", g_failures, g_checks);

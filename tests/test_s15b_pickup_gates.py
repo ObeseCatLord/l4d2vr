@@ -25,7 +25,7 @@ class PickupGates(unittest.TestCase):
         self.assertNotIn('HandContactPickupActive', b)
 
     def test_left_contact_offer_keeps_the_old_gate(self):
-        for start in ('static bool GripPickupCandidateTouchesHand(', 'static void RefreshGripPickupContact('):
+        for start in ('static bool GripPickupCandidateTouchesHand(', 'static C_BaseEntity* RefreshGripPickupContact('):
             b = body(MISC, start, 600)
             self.assertRegex(b, r'left \? vr->m_GripReleaseDropEnabled : vr->HandContactPickupActive\(\)')
 

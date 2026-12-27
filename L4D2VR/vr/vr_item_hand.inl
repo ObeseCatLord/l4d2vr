@@ -285,8 +285,7 @@ void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const 
     // (vr_process_input.inl: the free-hand holster press and its empty-hand rule).
     s.handEmpty[freeHand] = !m_VrHandsTwoHandedGripActive && !m_MagazineInteractionLeftHandHolding &&
         !IsMagazineInteractionLeftHandActive() && !MagazineInteractionOwnsGrip(true) &&
-        !m_LeftHandPistolActive.load(std::memory_order_acquire) &&
-        !m_DualPistolsActive.load(std::memory_order_acquire);
+        !LeftPistolInHand() && !AkimboInHands();
     if (s.watched)
     {
         // The holster an empty hand would take from: every occupied one but

@@ -27249,7 +27249,8 @@ static l4d2vr_dual::Hand ApplyIndependentDualPistolBones(VR* vr, void* state,
     const std::string& modelName, void*& bones)
 {
     const bool singleLeft = vr && vr->GetPrimaryPistolHand() == l4d2vr_dual::Hand::Left;
-    if (!vr || (!vr->m_DualPistolsActive.load(std::memory_order_acquire) && !singleLeft) || !state || !bones)
+    // Put away on the hip (2.0.16, review G1): no pistol in the left hand.
+    if (!vr || (!vr->AkimboInHands() && !singleLeft) || !state || !bones)
         return singleLeft ? l4d2vr_dual::Hand::None : l4d2vr_dual::Hand::Right;
     const std::string model = vr_vm_stabilize::ToLowerAscii(modelName);
     if (!HooksModelNameIsViewmodel(model) ||
@@ -29677,51 +29678,6 @@ void Hooks::dTextMsg(void* msgData)
 
 // 2.0.13: the ConVar hooks pass every write through (the LocalVScriptConvars
 // write blocker and its tracing are removed: server-replicated values apply).
-void Hooks::dConVarSetValueString(void* ecx, void* edx, const char* value)
-{
-    hkConVarSetValueString.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarSetValueFloat(void* ecx, void* edx, float value)
-{
-    hkConVarSetValueFloat.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarSetValueInt(void* ecx, void* edx, int value)
-{
-    hkConVarSetValueInt.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarPrimarySetValueString(void* ecx, void* edx, const char* value)
-{
-    hkConVarPrimarySetValueString.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarPrimarySetValueFloat(void* ecx, void* edx, float value)
-{
-    hkConVarPrimarySetValueFloat.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarPrimarySetValueInt(void* ecx, void* edx, int value)
-{
-    hkConVarPrimarySetValueInt.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarInternalSetValueString(void* ecx, void* edx, const char* value)
-{
-    hkConVarInternalSetValueString.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarInternalSetValueFloat(void* ecx, void* edx, float value)
-{
-    hkConVarInternalSetValueFloat.fOriginal(ecx, value);
-}
-
-void Hooks::dConVarInternalSetValueInt(void* ecx, void* edx, int value)
-{
-    hkConVarInternalSetValueInt.fOriginal(ecx, value);
-}
-
 
 void Hooks::dEmitSoundAttenuation(
     void* ecx,

@@ -380,16 +380,29 @@
     }
 
     // Desktop clients never run the stereo RenderView, so the shared stereo
-    // scene generation never advances there. Give each desktop player solve
-    // its own generation: no cross-frame bone replay, and per-sample head
-    // calibration still progresses.
+    // scene generation never advances there: they count their own frames
+    // (2.0.16, review 2.0.15 B6: every draw of a player, i.e. the main pass,
+    // glow and flashlight, used to solve the pose again). Without a frame
+    // boundary in the last 250 ms every call is its own scene, as before.
     std::atomic<std::uint64_t>
         g_HooksWorldPoseDesktopSceneGeneration{ 1u };
+    std::atomic<std::uint64_t>
+        g_HooksWorldPoseDesktopFrameMs{ 0u };
+
+    // The outer RenderView of a desktop client.
+    inline void HooksWorldPoseBeginDesktopFrame()
+    {
+        g_HooksWorldPoseDesktopSceneGeneration.fetch_add(1u, std::memory_order_acq_rel);
+        g_HooksWorldPoseDesktopFrameMs.store(static_cast<std::uint64_t>(GetTickCount64()), std::memory_order_release);
+    }
 
     inline std::uint64_t HooksWorldPoseSceneGeneration(const VR* vr)
     {
         if (vr && !vr->m_IsVREnabled)
         {
+            const std::uint64_t frameMs = g_HooksWorldPoseDesktopFrameMs.load(std::memory_order_acquire);
+            if (frameMs != 0u && static_cast<std::uint64_t>(GetTickCount64()) - frameMs <= 250u)
+                return g_HooksWorldPoseDesktopSceneGeneration.load(std::memory_order_acquire);
             return g_HooksWorldPoseDesktopSceneGeneration.fetch_add(
                 1u,
                 std::memory_order_acq_rel) + 1u;

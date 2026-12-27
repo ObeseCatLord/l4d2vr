@@ -86,6 +86,7 @@ namespace sim
         int weaponId = kNone;
         int clip = 0;
         int reserve = 0;      // -1: infinite (pistols)
+        bool dual = false;    // a pair of pistols (m_hasDualWeapons)
     };
 
     struct Rules
@@ -145,6 +146,7 @@ namespace sim
         }
         int ActiveSlot() const { return SlotOfTag(GetActiveWeapon()); }
         int ActiveWeaponId() const { return WeaponIdOf(GetActiveWeapon()); }
+        bool ActiveDual() const { const Entity* e = Find(GetActiveWeapon()); return e && e->dual; }
         // Hanging from a ledge is an incapacitated state for the client
         // (m_isIncapacitated is set with m_isHangingFromLedge).
         bool Down() const { return incap || ledge; }

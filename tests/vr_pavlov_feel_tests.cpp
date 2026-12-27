@@ -199,17 +199,47 @@ static void TestWallPulse()
     CHECK(!t.Update(true, 0.4f));                         // restarts from zero
     CHECK(t.Update(true, 0.11f));
 
-    // Blocked when either stretch hits something or starts inside a solid.
-    CHECK(!MuzzleInWall(1.0f, false, 1.0f, false));
-    CHECK(MuzzleInWall(0.5f, false, 1.0f, false));
-    CHECK(MuzzleInWall(1.0f, false, 0.7f, false));
-    CHECK(MuzzleInWall(1.0f, false, 1.0f, true));             // the gun hand inside a wall
-    // 2.0.15 (audit s15 F9): the head inside a wall or prop (roomscale lean)
-    // does not block the gun; the hand-to-muzzle stretch still counts.
-    CHECK(!MuzzleInWall(1.0f, true, 1.0f, false));
-    CHECK(!MuzzleInWall(0.0f, true, 1.0f, false));
-    CHECK(MuzzleInWall(0.0f, true, 0.4f, false));
-    CHECK(MuzzleInWall(0.0f, true, 1.0f, true));
+    // 2.0.16 (review C5): the barrel in a wall, or the hand really behind one.
+    CHECK(!BarrelInWall(1.0f, false));
+    CHECK(BarrelInWall(0.7f, false));
+    CHECK(BarrelInWall(1.0f, true));                          // the gun hand inside a wall
+    CHECK(!HandMaybeBehindWall(1.0f, false, 0.6f));
+    CHECK(!HandMaybeBehindWall(0.95f, false, 0.6f));          // the field log's "eye-hand 0.95": 3 cm, a graze
+    CHECK(HandMaybeBehindWall(0.5f, false, 0.6f));
+    CHECK(!HandMaybeBehindWall(0.0f, true, 0.6f));            // the head inside a wall or prop says nothing
+    CHECK(!HandBehindWall(true, 4, 3));                       // an edge: one side of the hand is in sight
+    CHECK(HandBehindWall(true, 4, 4));
+    CHECK(!HandBehindWall(false, 4, 4));
+    CHECK(!HandBehindWall(true, 0, 0));
+    {
+        // One frame, or a few, never block; 80 ms without a gap do, and the
+        // block ends with the wall.
+        WallBlockHold hold;
+        CHECK(!hold.Update(true, 0.013f));
+        CHECK(!hold.Update(false, 0.013f));
+        CHECK(!hold.Update(true, 0.5f));                      // a single hitch frame
+        CHECK(!hold.Update(false, 0.013f));
+        float at = 0.0f;
+        bool blocked = false;
+        for (int i = 0; i < 40 && !blocked; ++i)
+        {
+            blocked = hold.Update(true, 0.0133f);
+            at = 0.0133f * static_cast<float>(i);
+        }
+        CHECK(blocked && at >= 0.06f && at <= 0.10f);
+        CHECK(hold.Update(true, 0.0133f));
+        CHECK(!hold.Update(false, 0.0133f));
+        CHECK(!hold.Update(true, 0.0133f));                   // starts again
+        // At 5 fps the first two frames are still free.
+        WallBlockHold slow;
+        CHECK(!slow.Update(true, 0.2f) && !slow.Update(true, 0.2f));
+    }
+    CHECK(ClassIsWall("CWorld", 0) && ClassIsWall("CPropDoorRotating", 0) && ClassIsWall("CBreakableProp", 0));
+    CHECK(ClassIsWall("CDynamicProp", 0) && ClassIsWall("CPhysicsProp", 0) && ClassIsWall("CBaseDoor", 0));
+    CHECK(!ClassIsWall("CPhysicsProp", 1));                   // debris
+    CHECK(!ClassIsWall("CWeaponSpawn", 0) && !ClassIsWall("CAssaultRifle", 0) && !ClassIsWall("CFirstAidKit", 0));
+    CHECK(!ClassIsWall("Infected", 0) && !ClassIsWall("Witch", 0) && !ClassIsWall("CTerrorPlayer", 0));
+    CHECK(!ClassIsWall("CRagdollProp", 0) && !ClassIsWall("CPipeBombProjectile", 0) && !ClassIsWall(nullptr, 0));
     // Akimbo: each pistol is blocked by its own muzzle only.
     CHECK(MuzzleWallFiringMask(3u, false, false) == 3u);
     CHECK(MuzzleWallFiringMask(3u, true, false) == 2u);       // right muzzle in the wall: the left still fires

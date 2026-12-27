@@ -1824,7 +1824,8 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
         // 2.0.12 (s12 issue 9): a downed survivor fires the dual pistols (the
         // base game allows it and the server's akimbo has no incap block);
         // only hanging from a ledge keeps them down.
-        const bool eligible = serverPathReady && !m_VR->m_SuppressPlayerInput &&
+        // Pistols put away on the hip fire nothing and aim nothing (2.0.16, review G1).
+        const bool eligible = serverPathReady && !m_VR->m_SuppressPlayerInput && !m_VR->ChestSlingActive() &&
             m_VR->m_FirstPersonControlReady.load(std::memory_order_acquire) &&
             !m_VR->m_RenderPlayerLedge.load(std::memory_order_relaxed) &&
             !m_VR->m_RenderPlayerControlledBySI.load(std::memory_order_relaxed) &&

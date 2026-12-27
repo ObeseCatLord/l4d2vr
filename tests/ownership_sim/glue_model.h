@@ -15,7 +15,8 @@
 // replays two sequences of the s15 field log and must print the same lines in
 // the same order (calibration) before it enumerates anything.
 //
-// NOT modelled (out of scope, see the report): akimbo / the left-held pistol,
+// Akimbo is modelled since 2.0.16 as far as the put-away and the draws go (G1).
+// NOT modelled (out of scope, see the report): the left-held single pistol,
 // the magazine and shell interactions, the physical reload, melee, the HUD,
 // rendering, haptics, the legacy body inventory, mouse mode, third person.
 #include <limits>
@@ -103,6 +104,8 @@ namespace sim
         bool m_HolsterEmptyHands = true;
         bool m_ChestSlingEnabled = true;
         bool m_DualPistolsIndependentHandsEnabled = true;
+        bool m_DualPistolsActive = false, m_DualTriggerRouterEligible = false;
+        bool AkimboInHands() const { return m_DualPistolsActive && !ChestSlingActive(); }   // 2.0.16 (G1)
         bool m_BodyGripInventoryEnabled = true;
         bool m_HolsterPavlovLayoutEnabled = true;
         bool physicalServer = true;             // the server acknowledged the plugin (not classic)
@@ -696,7 +699,9 @@ namespace sim
             const int itemPhys = ItemPhys(), freePhys = FreePhys();
             const Vector rightPos = HandPos(frame, in, itemPhys);            // m_RightControllerPosAbs: the item hand
             const Vector leftPos = HandPos(frame, in, freePhys);             // m_LeftControllerPosAbs: the free hand
-            const bool leftHeldPistol = false, dualPistolsActive = false;    // akimbo is not modelled
+            const bool leftHeldPistol = false;                               // the left-held single pistol is not modelled
+            const bool dualPistolsActive = m_DualPistolsIndependentHandsEnabled && game.ActiveDual();
+            m_DualPistolsActive = dualPistolsActive;
 
             // ---- vr_process_input.inl:535-556: the item hand's grip ----
             bool rightGripValid = true;
@@ -773,7 +778,7 @@ namespace sim
                     Log("[VR][Holster] grip pressed (left): zone=%d active=slot%d", static_cast<int>(zone), activeSlot + 1);
                     if (zone != hol::Zone::None && m_HolsterGrabRequiresEmptyHand)
                     {
-                        const bool leftEmpty = !leftHeldPistol && !dualPistolsActive && !m_VrHandsTwoHandedGripActive;
+                        const bool leftEmpty = !leftHeldPistol && !AkimboInHands() && !m_VrHandsTwoHandedGripActive;
                         const bool itemHandEmpty = activeSlot < 0 || (ChestSlingActive() && StowedSlot() == activeSlot);
                         const char* refused = !leftEmpty ? "the hand holds something" :
                             (!m_AmbidextrousItemHands && !itemHandEmpty) ? "the item hand holds something" : nullptr;
@@ -784,7 +789,7 @@ namespace sim
                         }
                     }
                     if (cfg.fix15 && zone != hol::Zone::None && m_AmbidextrousItemHands && hol::SlotIndex(zone) != activeSlot &&
-                        !leftHeldPistol && !dualPistolsActive && ItemHandReady(game))
+                        !leftHeldPistol && !AkimboInHands() && ItemHandReady(game))
                     {
                         // a5e78cd vr_process_input.inl:803-818: send the draw now,
                         // change hands when the game has switched.
@@ -798,7 +803,7 @@ namespace sim
                             hol::SlotIndex(zone) + 1, drawLeft ? "left" : "right");
                     }
                     else if (zone != hol::Zone::None && m_AmbidextrousItemHands && hol::SlotIndex(zone) != activeSlot &&
-                        !leftHeldPistol && !dualPistolsActive && ItemHandReady(game))
+                        !leftHeldPistol && !AkimboInHands() && ItemHandReady(game))
                     {
                         m_ItemHandDrawWatch.Start(m_GripDrawSerial, active, ItemHandIsPhysicalLeft(), m_GripToggle.Held(), nowMs);
                         m_ItemHandFreeDrawPending = true;
@@ -1041,7 +1046,7 @@ namespace sim
             const int heldSlot = stowed ? -1 : activeSlot;
             const bool carryingOther = active != 0u && activeSlot < 0;
             s.handEmpty[itemHand] = heldSlot < 0 && !carryingOther;
-            s.handEmpty[1 - itemHand] = !m_VrHandsTwoHandedGripActive;
+            s.handEmpty[1 - itemHand] = !m_VrHandsTwoHandedGripActive && !AkimboInHands();
             if (s.watched)
             {
                 std::uint32_t mask = game.OccupiedMask();
@@ -1260,7 +1265,10 @@ namespace sim
             const bool pistolInventorySession = gameplay && inventoryItem && m_DualPistolsIndependentHandsEnabled &&
                 activeWeaponId == kPistol;
             const bool pistolGripMode = pistolInventorySession && gripPickupEligible && manualThrowInputActive;
-            s_pistolOwnership.Observe(pistolInventorySession, activeWeaponTag, false, gripNowMs);
+            const bool nativeDual = pistolInventorySession && game.ActiveDual();
+            s_pistolOwnership.Observe(pistolInventorySession, activeWeaponTag, nativeDual, gripNowMs);
+            // The dual trigger router (2.0.16, G1): not for pistols on the hip.
+            m_DualTriggerRouterEligible = nativeDual && !ChestSlingActive();
             const std::uint32_t leftGrip = m_PistolOffhandGripState;
             const bool rightPickupAllowed = s_rightGripReservation.AllowPickup(contactPickupEligible, weaponGripActionActive,
                 weaponGripDown, false, 0u);
@@ -1329,7 +1337,7 @@ namespace sim
                 pistolDropHand != l4d2vr_dual::Hand::None;
             const bool alreadyStowed = gripReleaseRequested && ChestSlingActive();
             const bool sidearmCaught = gripReleaseRequested && !alreadyStowed && pistolDropHand == l4d2vr_dual::Hand::Right &&
-                HolsterCatchRelease(frame, rightPos, activeWeaponTag, activeWeaponId);
+                !nativeDual && HolsterCatchRelease(frame, rightPos, activeWeaponTag, activeWeaponId);
             if (sidearmCaught) pistolDropHand = l4d2vr_dual::Hand::None;
             const bool slingCaught = alreadyStowed || sidearmCaught || (gripReleaseRequested &&
                 pistolDropHand == l4d2vr_dual::Hand::None && !carriedProp &&

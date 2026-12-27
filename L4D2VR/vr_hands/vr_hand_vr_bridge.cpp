@@ -7699,7 +7699,7 @@ bool VR::UpdateMagazineInteraction(
         // controller point.
         const float s = std::max(0.001f, m_VRScale);
         const Vector d = supportPosition - gunPosition;
-        const Vector& hand = m_NativeViewmodelRightHandPoseOffsetMeters;
+        const Vector& hand = GunHandPoseOffsetMeters();
         return l4d2vr_grab::Vec3{ DotProduct(d, gunForward) / s + hand.z, DotProduct(d, gunRight) / s - hand.x,
             DotProduct(d, gunUp) / s - hand.y };
     };
@@ -7935,6 +7935,8 @@ bool VR::UpdateMagazineInteraction(
                 {
                     m_VrHandsTwoHandedGripActive = false;
                     m_VrHandsTwoHandedGripWeaponId = 0;
+                    m_VrHandsTwoHandedGripWeaponTag = 0;
+                    playPavlovSupport(l4d2vr_pavlov_feel::Effect::GenericTick);   // the auto-ungrip tick (2.0.16, review F1)
                     LogMagazineInteractionEvent("two-hand grip released: support hand %.2f m from the foregrip",
                         l4d2vr_grab::Distance(hand, ungripBox.center));
                 }
@@ -12329,10 +12331,14 @@ void VR::BuildDebugInteractionVolumes(std::vector<l4d2vr_debug_volumes::Line<Vec
                 pose.axisZ, c - h - m, c + h + m);
         }
         // Magazine / shell pouch reach.
-        const Vector pouch = l4d2vr_holster::RootToWorld(frame, l4d2vr_holster::PouchLocal(layout));
-        const bool atPouch = (hands[0] - pouch).Length() <= layout.magPouchReachMeters * s ||
-            (hands[1] - pouch).Length() <= layout.magPouchReachMeters * s;
-        b.Sphere(Kind::Pouch, atPouch ? State::Inside : State::Idle, pouch, layout.magPouchReachMeters * s, 16);
+        // (The pouch the reload really uses: with Pavlov hips the hip the support
+        // hand reaches; 2.0.16, review F3.)
+        Vector pouch{}, pouchForward{}, pouchRight{};
+        if (!MagazineInteractionResolvePavlovPouch(this, pouch, pouchForward, pouchRight))
+            pouch = l4d2vr_holster::RootToWorld(frame, l4d2vr_holster::PouchLocal(layout));
+        const float pouchReach = l4d2vr_holster::PouchReachMeters(layout) * s;
+        const bool atPouch = (hands[0] - pouch).Length() <= pouchReach || (hands[1] - pouch).Length() <= pouchReach;
+        b.Sphere(Kind::Pouch, atPouch ? State::Inside : State::Idle, pouch, pouchReach, 16);
         // Adrenaline chest target.
         b.Sphere(Kind::Consumable, State::Idle, l4d2vr_holster::ToWorld(frame, Vector(0.12f, 0.0f, -0.30f)),
             m_AdrenalineGesture.GetParams().hitRadius * s, 12);
@@ -12394,7 +12400,7 @@ void VR::BuildDebugInteractionVolumes(std::vector<l4d2vr_debug_volumes::Line<Vec
         const Vector u = supportLeft ? m_RightControllerUp : m_LeftControllerUp;
         if (l4d2vr_grab::ForegripBox(weaponId, box) && f.Length() > 0.5f)
         {
-            const Vector& hand = m_NativeViewmodelRightHandPoseOffsetMeters;   // right, up, back
+            const Vector& hand = GunHandPoseOffsetMeters();   // right, up, back
             const Vector grip = gunPos + (f * -hand.z + r * hand.x + u * hand.y) * s;
             const Vector center = grip + (f * box.center.x + r * box.center.y + u * box.center.z) * s;
             const Vector support = supportLeft ? m_LeftControllerPosAbs : m_RightControllerPosAbs;

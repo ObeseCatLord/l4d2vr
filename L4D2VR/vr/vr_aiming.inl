@@ -122,14 +122,11 @@ namespace
         }
     }
 
-    static std::string VR_NormalizeResourcePath(std::string path)
+    struct VR_ResourceText
     {
-        std::replace(path.begin(), path.end(), '\\', '/');
-        while (!path.empty() && (path.front() == '/' || path.front() == '.'))
-            path.erase(path.begin());
-        std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return path;
-    }
+        std::string text;
+        std::string source;
+    };
 
     static std::string VR_TrimCopy(std::string value)
     {
@@ -208,265 +205,122 @@ namespace
         return !outText.empty();
     }
 
-    static bool VR_ReadVpkCString(std::ifstream& file, std::string& out)
+    // Collects the wanted files of one VPK that nothing before it supplied.
+    static void VR_ReadWantedFromVpk(const std::string& dirPath, const std::unordered_set<std::string>& wanted,
+        std::unordered_map<std::string, VR_ResourceText>& found)
     {
-        out.clear();
-        char c = 0;
-        while (file.get(c))
-        {
-            if (c == '\0')
-                return true;
-            out.push_back(c);
-            if (out.size() > 4096)
-                return false;
-        }
-        return false;
-    }
-
-    template <typename T>
-    static bool VR_ReadBinaryValue(std::ifstream& file, T& out)
-    {
-        file.read(reinterpret_cast<char*>(&out), sizeof(T));
-        return file.good();
-    }
-
-    static bool VR_TryReadVpkTextFileAtPath(const std::string& dirPath, const std::string& relativePath, std::string& outText, std::string* outSource = nullptr)
-    {
-        outText.clear();
-        if (outSource)
-            outSource->clear();
-
         std::ifstream dirFile(dirPath, std::ios::binary);
-        if (!dirFile.is_open())
-            return false;
+        char headerBytes[l4d2vr_vpk::kHeaderBytes] = {};
+        l4d2vr_vpk::Header header{};
+        if (!dirFile.is_open() || !dirFile.read(headerBytes, sizeof(headerBytes)) ||
+            !l4d2vr_vpk::ReadHeader(headerBytes, sizeof(headerBytes), header) || header.treeBytes > (256u << 20))
+            return;
+        std::vector<char> tree(header.treeBytes);
+        if (tree.empty() || !dirFile.read(tree.data(), static_cast<std::streamsize>(tree.size())))
+            return;
 
-        uint32_t signature = 0;
-        uint32_t version = 0;
-        uint32_t treeSize = 0;
-        if (!VR_ReadBinaryValue(dirFile, signature) || !VR_ReadBinaryValue(dirFile, version) || !VR_ReadBinaryValue(dirFile, treeSize))
-            return false;
-        if (signature != 0x55AA1234u || version != 1u)
-            return false;
-
-        const std::streamoff treeStart = dirFile.tellg();
-        const std::string targetPath = VR_NormalizeResourcePath(relativePath);
         const std::string archiveDir = VR_GetDirectoryNameA(dirPath);
         std::string archivePrefix = VR_GetFileStemA(dirPath);
         if (VR_EndsWithInsensitive(archivePrefix, "_dir"))
             archivePrefix.resize(archivePrefix.size() - 4);
-
-        std::string extension;
-        while (VR_ReadVpkCString(dirFile, extension))
-        {
-            if (extension.empty())
-                break;
-
-            std::string path;
-            while (VR_ReadVpkCString(dirFile, path))
+        l4d2vr_vpk::ForEachEntry(tree.data(), tree.size(),
+            [](const std::string& folder) { return folder == "scripts"; },
+            [&](const l4d2vr_vpk::Entry& entry)
             {
-                if (path.empty())
-                    break;
-
-                std::string name;
-                while (VR_ReadVpkCString(dirFile, name))
+                if (wanted.count(entry.path) == 0 || found.count(entry.path) != 0 || entry.length > (4u << 20))
+                    return;
+                std::string archivePath = dirPath;
+                std::streamoff offset = static_cast<std::streamoff>(entry.offset);
+                if (entry.archive == l4d2vr_vpk::kInDirectoryFile)
                 {
-                    if (name.empty())
-                        break;
-
-                    uint32_t crc = 0;
-                    uint16_t preloadBytes = 0;
-                    uint16_t archiveIndex = 0;
-                    uint32_t entryOffset = 0;
-                    uint32_t entryLength = 0;
-                    uint16_t terminator = 0;
-                    if (!VR_ReadBinaryValue(dirFile, crc)
-                        || !VR_ReadBinaryValue(dirFile, preloadBytes)
-                        || !VR_ReadBinaryValue(dirFile, archiveIndex)
-                        || !VR_ReadBinaryValue(dirFile, entryOffset)
-                        || !VR_ReadBinaryValue(dirFile, entryLength)
-                        || !VR_ReadBinaryValue(dirFile, terminator))
-                    {
-                        return false;
-                    }
-
-                    std::string preload;
-                    if (preloadBytes > 0)
-                    {
-                        preload.resize(preloadBytes);
-                        dirFile.read(&preload[0], preloadBytes);
-                        if (!dirFile.good())
-                            return false;
-                    }
-
-                    const std::string fullPath = VR_NormalizeResourcePath(path + "/" + name + "." + extension);
-                    if (fullPath != targetPath)
-                        continue;
-
-                    if (entryLength > (4u * 1024u * 1024u))
-                        return false;
-
-                    std::string archivePath;
-                    std::streamoff dataOffset = 0;
-                    if (archiveIndex == 0x7FFFu)
-                    {
-                        archivePath = dirPath;
-                        dataOffset = treeStart + static_cast<std::streamoff>(treeSize) + static_cast<std::streamoff>(entryOffset);
-                    }
-                    else
-                    {
-                        if (archiveDir.empty() || archivePrefix.empty())
-                            return false;
-                        char archiveName[MAX_PATH] = {};
-                        sprintf_s(archiveName, "%s_%03u.vpk", archivePrefix.c_str(), static_cast<unsigned int>(archiveIndex));
-                        archivePath = VR_JoinWindowsPath(archiveDir, archiveName);
-                        dataOffset = static_cast<std::streamoff>(entryOffset);
-                    }
-
-                    std::ifstream dataFile(archivePath, std::ios::binary);
-                    if (!dataFile.is_open())
-                        return false;
-
-                    dataFile.seekg(dataOffset, std::ios::beg);
-                    if (!dataFile.good())
-                        return false;
-
-                    std::string data;
-                    data.resize(entryLength);
-                    if (entryLength > 0)
-                    {
-                        dataFile.read(&data[0], entryLength);
-                        if (!dataFile.good())
-                            return false;
-                    }
-
-                    outText = preload + data;
-                    if (outSource && !outText.empty())
-                        *outSource = std::string("vpk:") + archivePath + "!" + fullPath;
-                    return !outText.empty();
+                    offset += static_cast<std::streamoff>(l4d2vr_vpk::kHeaderBytes) + static_cast<std::streamoff>(header.treeBytes);
                 }
-            }
-        }
-
-        return false;
+                else
+                {
+                    char archiveName[MAX_PATH] = {};
+                    sprintf_s(archiveName, "%s_%03u.vpk", archivePrefix.c_str(), static_cast<unsigned int>(entry.archive));
+                    archivePath = VR_JoinWindowsPath(archiveDir, archiveName);
+                }
+                VR_ResourceText text{};
+                text.text = entry.preload;
+                if (entry.length > 0)
+                {
+                    std::ifstream dataFile(archivePath, std::ios::binary);
+                    std::string data(entry.length, '\0');
+                    if (!dataFile.is_open() || !dataFile.seekg(offset, std::ios::beg) ||
+                        !dataFile.read(&data[0], static_cast<std::streamsize>(data.size())))
+                        return;
+                    text.text += data;
+                }
+                if (text.text.empty())
+                    return;
+                text.source = std::string("vpk:") + archivePath + "!" + entry.path;
+                found.emplace(entry.path, std::move(text));
+            });
     }
 
-    static bool VR_TryReadVpkTextFile(const std::string& gameDir, const std::string& relativePath, std::string& outText, std::string* outSource = nullptr)
+    static std::vector<std::string> VR_ListVpks(const std::string& directory)
     {
-        return VR_TryReadVpkTextFileAtPath(VR_JoinWindowsPath(gameDir, "pak01_dir.vpk"), relativePath, outText, outSource);
-    }
-
-    static bool VR_TryReadVpkTextFileFromDirectory(const std::string& directory, const std::string& relativePath, std::string& outText, std::string* outSource = nullptr)
-    {
-        outText.clear();
-        if (outSource)
-            outSource->clear();
-
-        const std::string pattern = VR_JoinWindowsPath(directory, "*.vpk");
+        std::vector<std::string> paths;
         WIN32_FIND_DATAA data{};
-        HANDLE find = ::FindFirstFileA(pattern.c_str(), &data);
+        HANDLE find = ::FindFirstFileA(VR_JoinWindowsPath(directory, "*.vpk").c_str(), &data);
         if (find == INVALID_HANDLE_VALUE)
-            return false;
-
-        std::vector<std::string> vpkPaths;
+            return paths;
         do
         {
-            if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+            if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || (data.nFileSizeHigh == 0 && data.nFileSizeLow < 12))
                 continue;
-            if (data.nFileSizeHigh == 0 && data.nFileSizeLow < 12)
-                continue;
-
+            // name_000.vpk .. name_999.vpk are the data parts of name_dir.vpk.
             const std::string name(data.cFileName);
-            if (VR_EndsWithInsensitive(name, "_000.vpk")
-                || VR_EndsWithInsensitive(name, "_001.vpk")
-                || VR_EndsWithInsensitive(name, "_002.vpk")
-                || VR_EndsWithInsensitive(name, "_003.vpk")
-                || VR_EndsWithInsensitive(name, "_004.vpk")
-                || VR_EndsWithInsensitive(name, "_005.vpk")
-                || VR_EndsWithInsensitive(name, "_006.vpk")
-                || VR_EndsWithInsensitive(name, "_007.vpk")
-                || VR_EndsWithInsensitive(name, "_008.vpk")
-                || VR_EndsWithInsensitive(name, "_009.vpk"))
-            {
+            const size_t n = name.size();
+            if (n > 8 && name[n - 8] == '_' && std::isdigit(static_cast<unsigned char>(name[n - 7])) &&
+                std::isdigit(static_cast<unsigned char>(name[n - 6])) && std::isdigit(static_cast<unsigned char>(name[n - 5])))
                 continue;
-            }
-
-            vpkPaths.push_back(VR_JoinWindowsPath(directory, name));
+            paths.push_back(VR_JoinWindowsPath(directory, name));
         } while (::FindNextFileA(find, &data));
         ::FindClose(find);
-
-        std::sort(vpkPaths.begin(), vpkPaths.end());
-        for (const std::string& vpkPath : vpkPaths)
-        {
-            if (VR_TryReadVpkTextFileAtPath(vpkPath, relativePath, outText, outSource))
-                return true;
-        }
-
-        return false;
+        std::sort(paths.begin(), paths.end());
+        return paths;
     }
 
-    static bool VR_TryReadGameResourceText(const std::string& relativePath, std::string& outText, std::string* outSource = nullptr)
+    // The game's text of each wanted file (normalized paths), in the engine's
+    // order: loose overrides, addon VPKs, then the game's own folders. Every
+    // VPK directory is read once for all of them. Any thread.
+    static std::unordered_map<std::string, VR_ResourceText> VR_ReadGameResourceTexts(const std::unordered_set<std::string>& wanted)
     {
-        outText.clear();
-        if (outSource)
-            outSource->clear();
-
+        std::unordered_map<std::string, VR_ResourceText> found;
         const std::string moduleDir = VR_GetModuleDirectoryA();
         if (moduleDir.empty())
-            return false;
-
-        const std::string l4d2Dir = VR_JoinWindowsPath(moduleDir, "left4dead2");
-        const std::array<std::string, 2> looseOverrideRoots =
+            return found;
+        const auto loose = [&](const std::string& root)
         {
-            VR_JoinWindowsPath(l4d2Dir, "downloads"),
-            l4d2Dir
-        };
-        for (const std::string& root : looseOverrideRoots)
-        {
-            const std::string loosePath = VR_JoinWindowsPath(root, relativePath);
-            if (VR_ReadAllTextFile(loosePath, outText))
+            for (const std::string& path : wanted)
             {
-                if (outSource)
-                    *outSource = std::string("loose:") + loosePath;
-                return true;
+                if (found.count(path) != 0)
+                    continue;
+                const std::string loosePath = VR_JoinWindowsPath(root, path);
+                VR_ResourceText text{};
+                if (VR_ReadAllTextFile(loosePath, text.text))
+                {
+                    text.source = std::string("loose:") + loosePath;
+                    found.emplace(path, std::move(text));
+                }
             }
-        }
-
-        const std::array<std::string, 3> vpkOverrideRoots =
-        {
-            VR_JoinWindowsPath(l4d2Dir, "downloads"),
-            VR_JoinWindowsPath(l4d2Dir, "addons"),
-            VR_JoinWindowsPath(VR_JoinWindowsPath(l4d2Dir, "addons"), "workshop")
         };
-        for (const std::string& root : vpkOverrideRoots)
-        {
-            if (VR_TryReadVpkTextFileFromDirectory(root, relativePath, outText, outSource))
-                return true;
-        }
-
-        const std::array<const char*, 5> searchRoots =
-        {
-            "update",
-            "left4dead2_dlc3",
-            "left4dead2_dlc2",
-            "left4dead2_dlc1",
-            "left4dead2"
-        };
-
-        for (const char* root : searchRoots)
+        const std::string l4d2Dir = VR_JoinWindowsPath(moduleDir, "left4dead2");
+        const std::string addons = VR_JoinWindowsPath(l4d2Dir, "addons");
+        loose(VR_JoinWindowsPath(l4d2Dir, "downloads"));
+        loose(l4d2Dir);
+        for (const std::string& root : { VR_JoinWindowsPath(l4d2Dir, "downloads"), addons, VR_JoinWindowsPath(addons, "workshop") })
+            for (const std::string& vpk : VR_ListVpks(root))
+                VR_ReadWantedFromVpk(vpk, wanted, found);
+        for (const char* root : { "update", "left4dead2_dlc3", "left4dead2_dlc2", "left4dead2_dlc1", "left4dead2" })
         {
             const std::string gameDir = VR_JoinWindowsPath(moduleDir, root);
-            const std::string loosePath = VR_JoinWindowsPath(gameDir, relativePath);
-            if (VR_ReadAllTextFile(loosePath, outText))
-            {
-                if (outSource)
-                    *outSource = std::string("loose:") + loosePath;
-                return true;
-            }
-            if (VR_TryReadVpkTextFile(gameDir, relativePath, outText, outSource))
-                return true;
+            loose(gameDir);
+            VR_ReadWantedFromVpk(VR_JoinWindowsPath(gameDir, "pak01_dir.vpk"), wanted, found);
         }
-
-        return false;
+        return found;
     }
 
     static bool VR_ReadQuotedToken(const std::string& line, size_t& pos, std::string& out)
@@ -3210,67 +3064,77 @@ void VR::LogEffectiveAttackRangeTarget(C_BaseEntity* entity, C_WeaponCSBase* wea
         (dataSource && *dataSource) ? dataSource : "<unknown>");
 }
 
+// The weapon scripts are read once per session on a worker thread (2.0.16, review
+// 2.0.15 B5: 18 scripts times every addon's directory took a third of a second
+// on the game thread, again every 2 s when nothing was found). Until they are
+// there, and for good when there are none, callers use their fallback.
+struct VR::EffectiveAttackRangeLoad
+{
+    std::atomic<bool> done{ false };
+    std::array<EffectiveAttackRangeWeaponData, 64> data{};
+    size_t loaded = 0u;
+};
+
 bool VR::EnsureEffectiveAttackRangeWeaponDataLoaded()
 {
-    auto hasLoadedData = [&]() -> bool
-        {
-            for (const auto& data : m_EffectiveAttackRangeWeaponData)
-            {
-                if (data.valid)
-                    return true;
-            }
-            return false;
-        };
-
-    const auto now = std::chrono::steady_clock::now();
-    if (m_EffectiveAttackRangeWeaponDataLoaded && hasLoadedData())
-        return hasLoadedData();
-    if (m_EffectiveAttackRangeWeaponDataLoaded &&
-        std::chrono::duration<float>(now - m_EffectiveAttackRangeWeaponDataLastLoad).count() < 2.0f)
+    if (m_EffectiveAttackRangeWeaponDataLoaded)
+        return m_EffectiveAttackRangeWeaponDataValid;
+    if (!m_EffectiveAttackRangeLoad)
     {
+        auto load = std::make_shared<EffectiveAttackRangeLoad>();
+        m_EffectiveAttackRangeLoad = load;
+        std::thread([load]()
+        {
+            struct Script { C_WeaponCSBase::WeaponID weaponId; const char* path; };
+            static const Script kScripts[] =
+            {
+                { C_WeaponCSBase::PISTOL, "scripts/weapon_pistol.txt" },
+                { C_WeaponCSBase::MAGNUM, "scripts/weapon_pistol_magnum.txt" },
+                { C_WeaponCSBase::UZI, "scripts/weapon_smg.txt" },
+                { C_WeaponCSBase::MAC10, "scripts/weapon_smg_silenced.txt" },
+                { C_WeaponCSBase::MP5, "scripts/weapon_smg_mp5.txt" },
+                { C_WeaponCSBase::M16A1, "scripts/weapon_rifle.txt" },
+                { C_WeaponCSBase::AK47, "scripts/weapon_rifle_ak47.txt" },
+                { C_WeaponCSBase::SCAR, "scripts/weapon_rifle_desert.txt" },
+                { C_WeaponCSBase::SG552, "scripts/weapon_rifle_sg552.txt" },
+                { C_WeaponCSBase::HUNTING_RIFLE, "scripts/weapon_hunting_rifle.txt" },
+                { C_WeaponCSBase::SNIPER_MILITARY, "scripts/weapon_sniper_military.txt" },
+                { C_WeaponCSBase::AWP, "scripts/weapon_sniper_awp.txt" },
+                { C_WeaponCSBase::SCOUT, "scripts/weapon_sniper_scout.txt" },
+                { C_WeaponCSBase::M60, "scripts/weapon_rifle_m60.txt" },
+                { C_WeaponCSBase::PUMPSHOTGUN, "scripts/weapon_pumpshotgun.txt" },
+                { C_WeaponCSBase::SHOTGUN_CHROME, "scripts/weapon_shotgun_chrome.txt" },
+                { C_WeaponCSBase::AUTOSHOTGUN, "scripts/weapon_autoshotgun.txt" },
+                { C_WeaponCSBase::SPAS, "scripts/weapon_shotgun_spas.txt" },
+            };
+            std::unordered_set<std::string> wanted;
+            for (const Script& script : kScripts)
+                wanted.insert(script.path);
+            const auto texts = VR_ReadGameResourceTexts(wanted);
+            for (const Script& script : kScripts)
+            {
+                const auto found = texts.find(script.path);
+                EffectiveAttackRangeWeaponData data{};
+                const size_t index = static_cast<size_t>(script.weaponId);
+                if (found == texts.end() || index >= load->data.size() || !VR_ParseEffectiveWeaponData(found->second.text, data))
+                    continue;
+                data.source = found->second.source;
+                load->data[index] = data;
+                ++load->loaded;
+            }
+            load->done.store(true, std::memory_order_release);
+        }).detach();
         return false;
     }
-
+    if (!m_EffectiveAttackRangeLoad->done.load(std::memory_order_acquire))
+        return false;
+    m_EffectiveAttackRangeWeaponData = m_EffectiveAttackRangeLoad->data;
+    m_EffectiveAttackRangeWeaponDataValid = m_EffectiveAttackRangeLoad->loaded > 0u;
     m_EffectiveAttackRangeWeaponDataLoaded = true;
-    m_EffectiveAttackRangeWeaponDataLastLoad = now;
-    m_EffectiveAttackRangeWeaponData = {};
-
-    auto loadScript = [&](C_WeaponCSBase::WeaponID weaponId, const char* scriptPath)
-        {
-            const size_t index = static_cast<size_t>(weaponId);
-            if (!scriptPath || index >= m_EffectiveAttackRangeWeaponData.size())
-                return;
-
-            std::string text;
-            std::string source;
-            EffectiveAttackRangeWeaponData data{};
-            if (VR_TryReadGameResourceText(scriptPath, text, &source) && VR_ParseEffectiveWeaponData(text, data))
-            {
-                data.source = source.empty() ? scriptPath : source;
-                m_EffectiveAttackRangeWeaponData[index] = data;
-            }
-        };
-
-    loadScript(C_WeaponCSBase::PISTOL, "scripts/weapon_pistol.txt");
-    loadScript(C_WeaponCSBase::MAGNUM, "scripts/weapon_pistol_magnum.txt");
-    loadScript(C_WeaponCSBase::UZI, "scripts/weapon_smg.txt");
-    loadScript(C_WeaponCSBase::MAC10, "scripts/weapon_smg_silenced.txt");
-    loadScript(C_WeaponCSBase::MP5, "scripts/weapon_smg_mp5.txt");
-    loadScript(C_WeaponCSBase::M16A1, "scripts/weapon_rifle.txt");
-    loadScript(C_WeaponCSBase::AK47, "scripts/weapon_rifle_ak47.txt");
-    loadScript(C_WeaponCSBase::SCAR, "scripts/weapon_rifle_desert.txt");
-    loadScript(C_WeaponCSBase::SG552, "scripts/weapon_rifle_sg552.txt");
-    loadScript(C_WeaponCSBase::HUNTING_RIFLE, "scripts/weapon_hunting_rifle.txt");
-    loadScript(C_WeaponCSBase::SNIPER_MILITARY, "scripts/weapon_sniper_military.txt");
-    loadScript(C_WeaponCSBase::AWP, "scripts/weapon_sniper_awp.txt");
-    loadScript(C_WeaponCSBase::SCOUT, "scripts/weapon_sniper_scout.txt");
-    loadScript(C_WeaponCSBase::M60, "scripts/weapon_rifle_m60.txt");
-    loadScript(C_WeaponCSBase::PUMPSHOTGUN, "scripts/weapon_pumpshotgun.txt");
-    loadScript(C_WeaponCSBase::SHOTGUN_CHROME, "scripts/weapon_shotgun_chrome.txt");
-    loadScript(C_WeaponCSBase::AUTOSHOTGUN, "scripts/weapon_autoshotgun.txt");
-    loadScript(C_WeaponCSBase::SPAS, "scripts/weapon_shotgun_spas.txt");
-
-    return hasLoadedData();
+    Game::logMsg("[VR][EffectiveRange] weapon scripts: %u of %u read", static_cast<unsigned>(m_EffectiveAttackRangeLoad->loaded),
+        18u);
+    m_EffectiveAttackRangeLoad.reset();
+    return m_EffectiveAttackRangeWeaponDataValid;
 }
 
 const VR::EffectiveAttackRangeWeaponData* VR::GetEffectiveAttackRangeWeaponData(C_WeaponCSBase* weapon)

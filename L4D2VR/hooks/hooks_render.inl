@@ -2635,7 +2635,11 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 				m_Game->ClientCmd_Unrestricted(command.c_str());
 			}
 		}
-		return hkRenderView.fOriginal(ecx, setup, hudViewSetup, nClearFlags, whatToDraw);
+		// Nested views (water, mirrors) belong to the same frame.
+		if (s_originalRenderViewDepth == 0)
+			HooksWorldPoseBeginDesktopFrame();
+		callOriginalRenderView(setup, hudViewSetup, nClearFlags, whatToDraw);
+		return;
 	}
 
 	// Once per process: the VR runtime stopped during play (crashed, was

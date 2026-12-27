@@ -80,7 +80,7 @@ namespace
 
 bool VR::DualReloadHostTransactionAvailable() const
 {
-    if (!ServerFeature(l4d2vr_features::DualMagTxn) || !RemoteMagazineProtocolSupported()) return false;
+    if (m_SelfTestNoDualTxn || !ServerFeature(l4d2vr_features::DualMagTxn) || !RemoteMagazineProtocolSupported()) return false;
     std::lock_guard<std::mutex> lock(m_DualReloadMutex);
     return m_DualReloadRequest.Supported();
 }

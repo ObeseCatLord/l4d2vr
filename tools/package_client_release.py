@@ -238,6 +238,13 @@ CHANGES = [
     "2.0.16 (Physical): your free hand can take a gun off the sling while its magazine is out; letting go of the foregrip by moving away ticks again.",
     "2.0.16: weapon data is read once in the background (it could freeze the game for about a third of a second, with many addons longer).",
     "2.0.16: the [VR][Perf] slow frame line in vrmod_log.txt now names what the frame waited for, including the graphics card, to find the slow third-person views.",
+    "2.0.16: third person (pinned, down, healing, spectating) no longer drops to 4-5 fps after you used a scope: a hidden scope picture was copied by the processor every frame. Menus and panels that fade are cheaper too.",
+    "2.0.16: with the physical scope lens the old flat scope picture no longer floats in third person; the front view still shows it.",
+    "2.0.16: a new Scope Render Texture Size applies on the next map; until then the scope picture keeps its size instead of being cropped. Scopes also cost less while you look through them.",
+    "2.0.16: dual pistols on servers without this mod's plugin: when your hands are faster than the game's reload, the guns stay together until the rounds are in, and a trigger clicks meanwhile.",
+    "2.0.16: the item you hold stays in the same hand when the next map loads.",
+    "2.0.16: the crosshair, the aim line and the scope picture are updated every frame; the grenade arc is drawn with the right proportions on headsets with unusual screens; a slow frame during a recentre no longer turns or moves you.",
+    "2.0.16: settings changed while playing with multicore rendering are always applied; desktop players send nothing but the game's own data until the server says it has this mod.",
     "2.0.16 (dedicated server plugin): voice follows sv_alltalk, so opposing teams hear each other when it is on.",
 ]
 

@@ -1700,6 +1700,7 @@ public:
     std::atomic<uint64_t> m_DualReloadPulseUntilMs{ 0u };         // the pulsed stock reload may be sent until then
     std::atomic<bool> m_DualReloadRoundsPending{ false };         // the stock reload still runs: no shot yet
     l4d2vr_dual_reload::RoundsWait m_DualReloadRoundsWait{};
+    bool m_SelfTestNoDualTxn = false;                             // dualreloade2e=stock: a server without the transaction
     uint32_t m_DualReloadPrevTriggers = 0u;
     std::atomic<uint64_t> m_DualReloadNativeWindowUntilMs{ 0u };  // stock reload allowed (host transaction failed)
     std::atomic<bool> m_DualReloadHostOwned{ false };        // a host transaction owns the dual reload (no stock reload)

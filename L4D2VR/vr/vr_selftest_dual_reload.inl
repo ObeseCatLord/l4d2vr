@@ -13,6 +13,10 @@
 //   dualreloade2e=cancel    release, stack, take the gun back before the magazines
 //                           (unstack), switch weapons mid-reload (cancel: nothing
 //                           committed, the magazines are back), then a full reload.
+//   dualreloade2e=stock     tactical, but as on a server without the host transaction
+//                           (2.0.16, DP1): the game's own reload brings the rounds,
+//                           the gun is asked back before that, the pair parts when
+//                           they are in, and both guns fire at once then.
 // Run under cfg=LeftHanded=true for the left-handed check. Screenshots
 // dual_<variant>_<stage> at every stage.
 
@@ -26,7 +30,7 @@ namespace
     };
     DualReloadTestHandGlide s_DualGlide[2];
     Vector s_DualRest[2];
-    uint32_t s_DualDropSerial = 0u, s_DualEvents0[14] = {};
+    uint32_t s_DualDropSerial = 0u, s_DualEvents0[15] = {};
     int s_DualClipBefore = -1;
     bool s_DualCancelDone = false;
 }
@@ -38,7 +42,7 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
     if (!handled) return false;
     namespace dr = l4d2vr_dual_reload;
     const std::string variant = step.substr(step.find('=') + 1);
-    if (variant != "left" && variant != "right" && variant != "tactical" && variant != "cancel")
+    if (variant != "left" && variant != "right" && variant != "tactical" && variant != "cancel" && variant != "stock")
     {
         SelfTestReport(step.c_str(), false, "unknown variant");
         return true;
@@ -67,7 +71,7 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
         for (int h = 0; h < 2; ++h) { button(trigger[h], false); button(grip[h], false); }
         button(m_ActionMagazineRelease, false);
     };
-    auto finish = [&]() { releaseAll(); s_DualGlide[0].active = s_DualGlide[1].active = false; return true; };
+    auto finish = [&]() { m_SelfTestNoDualTxn = false; releaseAll(); s_DualGlide[0].active = s_DualGlide[1].active = false; return true; };
     auto fail = [&](const char* what, const char* why) { SelfTestReport(label(what), false, why); return finish(); };
 
     DualReloadSelfTestPoints p{};
@@ -116,6 +120,7 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
         releaseAll();
         s_DualGlide[0].active = s_DualGlide[1].active = false;
         s_DualCancelDone = false;
+        m_SelfTestNoDualTxn = variant == "stock";
         m_SelfTestLeftAngWorldValid = false;
         m_SelfTestRightAngLocal = QAngle(0.0f, 0.0f, 0.0f);
         m_SelfTestLeftAngLocal = QAngle(0.0f, 0.0f, 0.0f);
@@ -159,7 +164,7 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
         m_SelfTestCycle = 0;
         Game::logMsg("[VR][SelfTest] %s: clip=%d reserve=%d host transaction=%d gap=%.3fm", step.c_str(), p.clip, p.reserve,
             p.hostTxn ? 1 : 0, (s_DualRest[0] - s_DualRest[1]).Length() / scale);
-        go(variant == "tactical" ? 20 : 10);
+        go(variant == "tactical" || variant == "stock" ? 20 : 10);
         return false;
     }
     case 10: // run both guns dry, alternating the triggers
@@ -397,6 +402,17 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
             return fail("ready to take the gun back", detail);
         }
         const int want = 30;
+        if (variant == "stock")
+        {
+            std::snprintf(detail, sizeof(detail), "clip %d, rounds pending %d: the hands are done before the game's reload", p.clip,
+                m_DualReloadRoundsPending.load(std::memory_order_acquire) ? 1 : 0);
+            SelfTestReport(label("the rounds are not in yet when the hands are done"),
+                p.clip < want && m_DualReloadRoundsPending.load(std::memory_order_acquire), detail);
+            m_SelfTestValueA = p.clip;
+            button(trigger[receiving], true);
+            go(51);
+            return false;
+        }
         if (p.clip != want && inPhase < 5.0f) return false;
         std::snprintf(detail, sizeof(detail), "clip %d -> %d (want %d, L4D2's own dual reload), reserve %d -> %d, %s",
             s_DualClipBefore, p.clip, want, m_SelfTestReserve0, p.reserve,
@@ -427,9 +443,14 @@ bool VR::RunDualReloadSelfTestStep(const std::string& step, float t, C_BasePlaye
     case 53:
         if (stage != dr::Stage::Idle)
         {
-            if (inPhase < 1.0f) return false;
+            if (inPhase < (variant == "stock" ? 5.0f : 1.0f)) return false;
             std::snprintf(detail, sizeof(detail), "stage %s, hands %.3f m apart", stageName(), (handNow(0) - handNow(1)).Length() / scale);
             return fail("the free hand takes its pistol back", detail);
+        }
+        if (variant == "stock")
+        {
+            std::snprintf(detail, sizeof(detail), "asked back %.2f s before it came, clip %d, wait cues %u", inPhase, p.clip, events(14));
+            SelfTestReport(label("the pair parts when the game's reload has ended"), p.clip == 30 && events(14) == 1u, detail);
         }
         button(grip[moving], false);
         glide(moving, s_DualRest[moving], 0.5f);

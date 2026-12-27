@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#include "../L4D2VR/vr_frame_perf.h"
 #include "../L4D2VR/vr_pistol_ammo.h"
 #include "../L4D2VR/vr_pistol_reload.h"
 #include "../L4D2VR/vr_pistol_ammo_sync.h"

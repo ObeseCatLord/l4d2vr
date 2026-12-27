@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 #include "openvr.h"
+#include "../L4D2VR/vr_frame_perf.h"
 #include "../L4D2VR/vr_input_recovery.h"
 #include "../L4D2VR/vr_server_features.h"
 #include "../L4D2VR/server_core/vr_usercmd_codec.h"

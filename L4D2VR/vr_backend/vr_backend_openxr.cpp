@@ -45,6 +45,7 @@
 #include "reference_space_rebase.h"
 
 #include "../game.h"
+#include "../vr_frame_perf.h"
 
 #include <Windows.h>
 
@@ -259,11 +260,21 @@ class Crumb
 {
 public:
     explicit Crumb(const char* what) : m_Index(Crumbs().Enter(what)) {}
-    ~Crumb() { Crumbs().Leave(m_Index); }
+    // 2.0.16: the same wait is also timed for the [VR][Perf] slow-frame line.
+    Crumb(const char* what, l4d2vr_frame_perf::Counter counter)
+        : m_Index(Crumbs().Enter(what)), m_Counter(counter), m_Start(std::chrono::steady_clock::now()) {}
+    ~Crumb()
+    {
+        if (m_Counter != l4d2vr_frame_perf::kCounterCount)
+            l4d2vr_frame_perf::Add(m_Counter, l4d2vr_frame_perf::ToUs(std::chrono::steady_clock::now() - m_Start));
+        Crumbs().Leave(m_Index);
+    }
     Crumb(const Crumb&) = delete;
     Crumb& operator=(const Crumb&) = delete;
 private:
     int m_Index;
+    l4d2vr_frame_perf::Counter m_Counter = l4d2vr_frame_perf::kCounterCount;
+    std::chrono::steady_clock::time_point m_Start{};
 };
 
 #include "openxr_hand_runtime.inl"
@@ -1672,7 +1683,7 @@ private:
             XrFrameBeginInfo bi{ XR_TYPE_FRAME_BEGIN_INFO };
             XrResult r = XR_SUCCESS;
             {
-                Crumb crumb("xrBeginFrame");
+                Crumb crumb("xrBeginFrame", l4d2vr_frame_perf::kXrFrameCallsUs);
                 r = m_Xr.xrBeginFrame(m_Session, &bi);
             }
             if (XR_FAILED(r))
@@ -1750,7 +1761,7 @@ private:
             ei.layers = layerCount ? layers.data() : nullptr;
             XrResult r = XR_SUCCESS;
             {
-                Crumb crumb("xrEndFrame");
+                Crumb crumb("xrEndFrame", l4d2vr_frame_perf::kXrFrameCallsUs);
                 r = m_Xr.xrEndFrame(m_Session, &ei);
             }
             m_Overlays.FrameEnded(r);
@@ -2081,7 +2092,7 @@ private:
             {
                 XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
                 uint32_t acquiredIndex = 0;
-                Crumb crumb("eye xrAcquireSwapchainImage");
+                Crumb crumb("eye xrAcquireSwapchainImage", l4d2vr_frame_perf::kSwapchainWaitUs);
                 r = m_Xr.xrAcquireSwapchainImage(sc.handle, &ai, &acquiredIndex);
                 if (XR_FAILED(r))
                 {
@@ -2097,7 +2108,7 @@ private:
             XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
             wi.timeout = 100000000;  // 100 ms
             {
-                Crumb crumb("eye xrWaitSwapchainImage");
+                Crumb crumb("eye xrWaitSwapchainImage", l4d2vr_frame_perf::kSwapchainWaitUs);
                 r = m_Xr.xrWaitSwapchainImage(sc.handle, &wi);
             }
             if (r != XR_SUCCESS)
@@ -2181,7 +2192,7 @@ private:
             if (copied)
             {
                 m_CopyPending = true;
-                Crumb crumb("eye copy fence");
+                Crumb crumb("eye copy fence", l4d2vr_frame_perf::kGpuFenceUs);
                 copied = m_Vk.vkWaitForFences(device, 1, &m_Fence, VK_TRUE, 1000000000ull) == VK_SUCCESS;
                 if (copied)
                     m_CopyPending = false;

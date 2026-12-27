@@ -95,6 +95,7 @@ namespace l4d2vr_item_hand
             for (std::uintptr_t& i : m_Item) i = 0u;
             m_LastItem = 0u;
             m_ModValid = false;
+            m_PickupValid = false;
         }
         // owner: -1 unknown, 0 right, 1 left (physical).
         int Owner(int slot) const { return slot >= 0 && slot < kSlots ? m_Owner[slot] : -1; }
@@ -117,6 +118,16 @@ namespace l4d2vr_item_hand
             m_ModMs = nowMs;
             m_ModValid = true;
         }
+        // 2.0.16 (review 2.0.15 C2): the hand asked for a world item. Only an
+        // item that was not carried before can be that pickup: when nothing was
+        // picked up, a later switch to a carried item is the game's own.
+        void PickupRequested(const std::uintptr_t* carriedBefore, int count, std::uint64_t nowMs)
+        {
+            for (int i = 0; i < kSlots; ++i)
+                m_PickupCarried[i] = carriedBefore && i < count ? carriedBefore[i] : 0u;
+            m_PickupMs = nowMs;
+            m_PickupValid = true;
+        }
 
         // Every frame: the active item (0 = none) and its slot (-1 unknown),
         // the physical hand that holds the active item now, the dominant hand.
@@ -133,10 +144,13 @@ namespace l4d2vr_item_hand
             if (slot < 0 || slot >= kSlots)
                 return d;
             const bool modRequested = m_ModValid && nowMs >= m_ModMs && nowMs - m_ModMs <= kModSwitchWindowMs;
-            if (modRequested || switchPending || akimbo)
+            const bool pickedUp = m_PickupValid && nowMs >= m_PickupMs && nowMs - m_PickupMs <= kModSwitchWindowMs &&
+                !WasCarried(item);
+            if (modRequested || pickedUp || switchPending || akimbo)
             {
                 // The hand that drew it (or the pair of pistols) owns it.
                 m_ModValid = false;
+                m_PickupValid = false;
                 Note(slot, currentLeft, item);
                 return d;
             }
@@ -158,6 +172,17 @@ namespace l4d2vr_item_hand
         }
 
     private:
+        bool WasCarried(std::uintptr_t item) const
+        {
+            for (const std::uintptr_t carried : m_PickupCarried)
+                if (carried == item)
+                    return true;
+            return false;
+        }
+
+        std::uintptr_t m_PickupCarried[kSlots] = {};
+        std::uint64_t m_PickupMs = 0u;
+        bool m_PickupValid = false;
         int m_Owner[kSlots] = { -1, -1, -1, -1, -1 };
         std::uintptr_t m_Item[kSlots] = {};   // the entity each owner was noted for
         std::uintptr_t m_LastItem = 0u;

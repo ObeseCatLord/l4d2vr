@@ -6,6 +6,8 @@
 #include <vulkan/vulkan.h>
 #undef VK_USE_PLATFORM_WIN32_KHR
 
+namespace l4d2vr_frame_perf { struct GpuTotals; }
+
 class IDirect3DVR9;
 class D3D9DeviceEx;
 class SharedTextureHolder;
@@ -44,6 +46,8 @@ IDirect3DVR9 : public IUnknown {
   // render-target allocation.  Keep this at the end of the private interface
   // so existing method indices remain stable.
   virtual HRESULT STDMETHODCALLTYPE GetD3DDevice(IDirect3DDevice9** ppDevice) = 0;
+  // 2.0.16: running totals of DXVK's statistics for the [VR][Perf] line.
+  virtual HRESULT STDMETHODCALLTYPE GetPerfTotals(l4d2vr_frame_perf::GpuTotals* pTotals) = 0;
 };
 
 #ifdef _MSC_VER

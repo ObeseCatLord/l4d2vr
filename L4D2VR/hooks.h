@@ -132,8 +132,11 @@ typedef int(__thiscall* tGetPrimaryAttackActivity)(void* thisptr, void* meleeInf
 typedef Vector* (__thiscall* tEyePosition)(void* thisptr, Vector* eyePos);
 typedef void(__thiscall* tEyeVectors)(void* thisptr, Vector* forward, Vector* right, Vector* up);
 typedef const QAngle* (__thiscall* tEyeAngles)(void* thisptr);
-typedef Server_BaseEntity* (__thiscall* tFindUseEntity)(void* thisptr, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra);
-typedef C_BaseEntity* (__thiscall* tClientFindUseEntity)(void* thisptr, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra);
+// CTerrorPlayer::FindUseEntity (disassembled, review 2.0.15 A1): radius is measured from the player's
+// body axis at eye height, not from the eye position; nearDistance is a second, shorter distance (<= 0 or
+// > radius: the radius); dotLimit is the use cone (<= 0: the game's default, z_use_tolerance 0.82).
+typedef Server_BaseEntity* (__thiscall* tFindUseEntity)(void* thisptr, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra);
+typedef C_BaseEntity* (__thiscall* tClientFindUseEntity)(void* thisptr, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra);
 typedef void(__thiscall* tPlayerUse)(void* thisptr, void* useEntity);
 typedef void(__thiscall* tDrawModelExecute)(void* thisptr, void* state, const ModelRenderInfo_t& info, void* pCustomBoneToWorld);
 typedef bool(__thiscall* tFirstPersonBodyRenderableShouldDraw)(void* thisptr);
@@ -336,8 +339,8 @@ public:
 	static Vector* __fastcall dClientPlayerEyePosition(void* ecx, void* edx, Vector* eyePos);
 	static void __fastcall dClientPlayerEyeVectors(void* ecx, void* edx, Vector* forward, Vector* right, Vector* up);
 	static const QAngle* __fastcall dServerPlayerEyeAngles(void* ecx, void* edx);
-	static Server_BaseEntity* __fastcall dFindUseEntity(void* ecx, void* edx, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra);
-	static C_BaseEntity* __fastcall dClientFindUseEntity(void* ecx, void* edx, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra);
+	static Server_BaseEntity* __fastcall dFindUseEntity(void* ecx, void* edx, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra);
+	static C_BaseEntity* __fastcall dClientFindUseEntity(void* ecx, void* edx, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra);
 	static void __fastcall dPlayerUse(void* ecx, void* edx, void* useEntity);
 	static void __fastcall dDrawModelExecute(void* ecx, void* edx, void* state, const ModelRenderInfo_t& info, void* pCustomBoneToWorld);
 	static void __fastcall DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelRenderInfo_t& info, void* pCustomBoneToWorld);

@@ -1408,6 +1408,39 @@ void VR::UpdateNonVRAimSolution(C_BasePlayer* localPlayer, bool forceFresh, bool
     m_HasNonVRAimSolution = true;
 }
 
+namespace
+{
+    // 2.0.16 (review 2.0.15 C5): only what a barrel can be stuck in.
+    class MuzzleWallTraceFilter final : public CTraceFilter
+    {
+    public:
+        MuzzleWallTraceFilter(Game* game, C_BasePlayer* player, int playerIndex)
+            : CTraceFilter(reinterpret_cast<IHandleEntity*>(player), 0), m_Game(game), m_PlayerIndex(playerIndex) {}
+        bool ShouldHitEntity(IHandleEntity* entity, int) override
+        {
+            if (!entity || entity == m_pPassEnt)
+                return false;
+            auto* const base = static_cast<C_BasePlayer*>(reinterpret_cast<IClientUnknown*>(entity)->GetBaseEntity());
+            if (!base)
+                return true;   // a static prop: part of the map
+            if (base->IsPlayer() || base->IsNPC())
+                return false;
+            static const int s_groupOffset = m_Game->FindRecvPropOffset("DT_BaseEntity", "m_CollisionGroup");
+            static const int s_ownerOffset = m_Game->FindRecvPropOffset("DT_BaseEntity", "m_hOwnerEntity");
+            const int group = s_groupOffset > 0 && s_groupOffset < 0x10000 ? ReadNetvar<int>(base, s_groupOffset) : 0;
+            const uint32_t owner = s_ownerOffset > 0 && s_ownerOffset < 0x10000
+                ? ReadNetvar<uint32_t>(base, s_ownerOffset) : 0xffffffffu;
+            if (owner != 0xffffffffu && static_cast<int>(owner & 0xfffu) == m_PlayerIndex)
+                return false;
+            return l4d2vr_pavlov_feel::ClassIsWall(m_Game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(base)), group);
+        }
+
+    private:
+        Game* m_Game;
+        int m_PlayerIndex;
+    };
+}
+
 void VR::UpdateMuzzleWallBlock(C_BasePlayer* localPlayer)
 {
     auto clear = [&]()
@@ -1419,6 +1452,8 @@ void VR::UpdateMuzzleWallBlock(C_BasePlayer* localPlayer)
         m_MuzzleWallPerHand.store(false, std::memory_order_release);
         m_MuzzleWallPulse.Reset();
         m_MuzzleWallPulseLeft.Reset();
+        m_MuzzleWallHold.Reset();
+        m_MuzzleWallHoldLeft.Reset();
     };
     if (!m_MuzzleWallBlockEnabled || !PhysicalGameplayActive() || !m_IsVREnabled || m_MouseModeEnabled ||
         m_IsThirdPersonCamera || !localPlayer || !m_Game || !m_Game->m_EngineTrace)
@@ -1447,8 +1482,16 @@ void VR::UpdateMuzzleWallBlock(C_BasePlayer* localPlayer)
     // pressed into a zombie still fires). Grates (fences) let bullets
     // through in Source, so a gun poked through a fence still fires.
     constexpr unsigned int kWallMask = CONTENTS_SOLID | CONTENTS_MOVEABLE | CONTENTS_WINDOW;
-    CTraceFilterSkipNPCsAndPlayers filter(reinterpret_cast<IHandleEntity*>(localPlayer), 0);
-    struct GunTrace { bool valid = false; bool blocked = false; float eyeToHand = 1.0f; float handToMuzzle = 1.0f; };
+    MuzzleWallTraceFilter filter(m_Game, localPlayer, m_Game->m_EngineClient ? m_Game->m_EngineClient->GetLocalPlayer() : -1);
+    struct GunTrace
+    {
+        bool valid = false;
+        bool inWall = false;       // this frame
+        bool handBehind = false;   // ... because the hand is behind a wall
+        float eyeToHand = 1.0f;
+        float handToMuzzle = 1.0f;
+        void* hit = nullptr;       // the entity the barrel (or the eye ray) stopped at
+    };
     auto traceGun = [&](const Vector& hand, Vector forward) -> GunTrace
     {
         GunTrace result{};
@@ -1467,8 +1510,27 @@ void VR::UpdateMuzzleWallBlock(C_BasePlayer* localPlayer)
         rayMuzzle.Init(hand, muzzle);
         VR_SafeTraceRay(m_Game->m_EngineTrace, rayMuzzle, kWallMask, &filter, toMuzzle);
         result.valid = true;
-        result.blocked = l4d2vr_pavlov_feel::MuzzleInWall(toHand.fraction, toHand.startsolid,
-            toMuzzle.fraction, toMuzzle.startsolid);
+        const bool barrel = l4d2vr_pavlov_feel::BarrelInWall(toMuzzle.fraction, toMuzzle.startsolid || toMuzzle.allsolid);
+        const bool maybeBehind = !barrel && l4d2vr_pavlov_feel::HandMaybeBehindWall(toHand.fraction,
+            toHand.startsolid || toHand.allsolid, (hand - eye).Length() / (std::max)(0.001f, m_VRScale));
+        int probes = 0, probesBlocked = 0;
+        if (maybeBehind)
+        {
+            // A wall hides the hand's surroundings too; an edge does not.
+            const float around = l4d2vr_pavlov_feel::kHandBehindWallProbeMeters * m_VRScale;
+            for (const Vector& offset : { m_HmdRight * around, m_HmdRight * -around, m_HmdUp * around, m_HmdUp * -around })
+            {
+                CGameTrace probe;
+                Ray_t rayProbe;
+                rayProbe.Init(eye, hand + offset);
+                VR_SafeTraceRay(m_Game->m_EngineTrace, rayProbe, kWallMask, &filter, probe);
+                ++probes;
+                probesBlocked += l4d2vr_pavlov_feel::TraceBlocked(probe.fraction, probe.startsolid) ? 1 : 0;
+            }
+        }
+        result.handBehind = l4d2vr_pavlov_feel::HandBehindWall(maybeBehind, probes, probesBlocked);
+        result.inWall = barrel || result.handBehind;
+        result.hit = barrel ? toMuzzle.m_pEnt : toHand.m_pEnt;
         result.eyeToHand = toHand.fraction;
         result.handToMuzzle = toMuzzle.fraction;
         return result;
@@ -1479,19 +1541,26 @@ void VR::UpdateMuzzleWallBlock(C_BasePlayer* localPlayer)
         return clear();
     m_MuzzleWallPerHand.store(perHand, std::memory_order_release);
     m_MuzzleInWallWeaponId.store(weaponId, std::memory_order_release);
-    const bool wasRight = m_MuzzleInWall.exchange(right.blocked, std::memory_order_acq_rel);
-    const bool wasLeft = m_MuzzleInWallLeft.exchange(left.blocked, std::memory_order_acq_rel);
-    if (right.blocked != wasRight)
-        Game::logMsg("[VR][MuzzleWall] %s weapon=%d%s (eye-hand %.2f, hand-muzzle %.2f)",
-            right.blocked ? "gun inside a wall: fire blocked" : "clear", weaponId, perHand ? " right gun" : "",
-            right.eyeToHand, right.handToMuzzle);
-    if (left.blocked != wasLeft)
-        Game::logMsg("[VR][MuzzleWall] %s weapon=%d left gun (eye-hand %.2f, hand-muzzle %.2f)",
-            left.blocked ? "gun inside a wall: fire blocked" : "clear", weaponId, left.eyeToHand, left.handToMuzzle);
     const float dt = std::clamp(m_LastFrameDuration, 0.0f, 0.1f);
-    if (m_MuzzleWallPulse.Update(right.blocked, dt))
+    const bool rightBlocked = m_MuzzleWallHold.Update(right.inWall, dt);
+    const bool leftBlocked = m_MuzzleWallHoldLeft.Update(left.inWall, dt);
+    const bool wasRight = m_MuzzleInWall.exchange(rightBlocked, std::memory_order_acq_rel);
+    const bool wasLeft = m_MuzzleInWallLeft.exchange(leftBlocked, std::memory_order_acq_rel);
+    auto logChange = [&](const GunTrace& gun, bool blocked, const char* which)
+    {
+        const char* hitClass = blocked && gun.hit ? m_Game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(gun.hit)) : nullptr;
+        Game::logMsg("[VR][MuzzleWall] %s weapon=%d%s (eye-hand %.2f, hand-muzzle %.2f%s%s)",
+            !blocked ? "clear" : gun.handBehind ? "hand behind a wall: fire blocked" : "gun inside a wall: fire blocked",
+            weaponId, which, gun.eyeToHand, gun.handToMuzzle, blocked ? ", hit " : "",
+            blocked ? (hitClass ? hitClass : "the map") : "");
+    };
+    if (rightBlocked != wasRight)
+        logChange(right, rightBlocked, perHand ? " right gun" : "");
+    if (leftBlocked != wasLeft)
+        logChange(left, leftBlocked, " left gun");
+    if (m_MuzzleWallPulse.Update(rightBlocked, dt))
         PlayPavlovHaptic(IsGameplayHandLeftPhysical(false), l4d2vr_pavlov_feel::Effect::GenericPulse);
-    if (m_MuzzleWallPulseLeft.Update(left.blocked, dt))
+    if (m_MuzzleWallPulseLeft.Update(leftBlocked, dt))
         PlayPavlovHaptic(IsGameplayHandLeftPhysical(true), l4d2vr_pavlov_feel::Effect::GenericPulse);
 }
 

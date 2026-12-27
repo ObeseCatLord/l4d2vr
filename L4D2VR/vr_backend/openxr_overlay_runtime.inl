@@ -1473,7 +1473,7 @@ private:
         {
             XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
             {
-                Crumb crumb("overlay xrAcquireSwapchainImage");
+                Crumb crumb("overlay xrAcquireSwapchainImage", l4d2vr_frame_perf::kSwapchainWaitUs);
                 r = m_Xr.xrAcquireSwapchainImage(sc.handle, &ai, &index);
             }
             if (XR_FAILED(r))
@@ -1487,7 +1487,7 @@ private:
         XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
         wi.timeout = 100000000;  // 100 ms
         {
-            Crumb crumb("overlay xrWaitSwapchainImage");
+            Crumb crumb("overlay xrWaitSwapchainImage", l4d2vr_frame_perf::kSwapchainWaitUs);
             r = m_Xr.xrWaitSwapchainImage(sc.handle, &wi);
         }
         if (r != XR_SUCCESS)
@@ -1565,7 +1565,7 @@ private:
             return false;
         }
         m_CmdPending = true;
-        Crumb crumb("overlay copy fence");
+        Crumb crumb("overlay copy fence", l4d2vr_frame_perf::kGpuFenceUs);
         const bool done = m_Vk.vkWaitForFences(m_Device.device, 1, &m_Fence, VK_TRUE, 1000000000ull) == VK_SUCCESS;
         if (done)
             m_CmdPending = false;

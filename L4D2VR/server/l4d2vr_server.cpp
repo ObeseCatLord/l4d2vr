@@ -388,7 +388,7 @@ namespace
     using tGetPrimaryAttackActivity = int(__thiscall*)(void* thisptr, void* meleeInfo);
     using tEyePosition = Vector* (__thiscall*)(void* thisptr, Vector* eyePos);
     using tEyeAngles = const QAngle* (__thiscall*)(void* thisptr);
-    using tFindUseEntity = Server_BaseEntity* (__thiscall*)(void* thisptr, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra);
+    using tFindUseEntity = Server_BaseEntity* (__thiscall*)(void* thisptr, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra);
     using tPlayerUse = void(__thiscall*)(void* thisptr, void* useEntity);
     using tGetActiveWeapon = Server_WeaponCSBase* (__thiscall*)(void* thisptr);
     using tGetMeleeWeaponInfo = void* (__thiscall*)(void* thisptr);
@@ -1804,17 +1804,17 @@ namespace
         g_playerUse.original(ecx, useEntity);
     }
 
-    Server_BaseEntity* __fastcall DetourFindUseEntity(void* ecx, void* edx, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra)
+    Server_BaseEntity* __fastcall DetourFindUseEntity(void* ecx, void* edx, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra)
     {
         Vector controllerOrigin;
         QAngle controllerAngles;
         if (TryBuildServerUseControllerPose(ecx, controllerOrigin, controllerAngles))
         {
             ScopedServerUseControllerAimOverride useAim(ecx, controllerOrigin, controllerAngles);
-            return g_findUseEntity.original(ecx, radius, dotLimit, defaultDotLimit, traceResult, extra);
+            return g_findUseEntity.original(ecx, radius, nearDistance, dotLimit, traceResult, extra);
         }
 
-        return g_findUseEntity.original(ecx, radius, dotLimit, defaultDotLimit, traceResult, extra);
+        return g_findUseEntity.original(ecx, radius, nearDistance, dotLimit, traceResult, extra);
     }
 
     bool WaitForModule(const char* moduleName, DWORD timeoutMs)

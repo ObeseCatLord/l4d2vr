@@ -1597,6 +1597,7 @@ extern "C" void __cdecl L4D2VR_ShutdownSystemMouseInputSuppression()
 void VR::Update()
 {
     l4d2vr_frame_perf::Scope perfUpdateScope(l4d2vr_frame_perf::kVrUpdateUs);
+    l4d2vr_frame_perf::PhaseClock perfPhase;   // 2.0.16: always on ([VR][Perf], review 2.0.15 B3)
     if (!m_IsInitialized || !g_Game)
     {
         // Desktop mode runs no tracking, yet a desktop listen host still serves
@@ -1637,10 +1638,7 @@ void VR::Update()
     if (!m_Game->m_Initialized)
         return;
 
-    const bool profilePresentSpikeUpdate = m_PresentSpikeDebugLog;
-    auto presentSpikeUpdatePhaseStart = profilePresentSpikeUpdate
-        ? std::chrono::steady_clock::now()
-        : std::chrono::steady_clock::time_point{};
+    perfPhase.Mark(l4d2vr_frame_perf::kUpdLockUs);
     m_PresentSpikeUpdatePrePoseUs = 0;
     m_PresentSpikeUpdatePosesUs = 0;
     m_PresentSpikeUpdateSettingsUs = 0;
@@ -1649,15 +1647,12 @@ void VR::Update()
     m_PresentSpikeUpdateTrackingUs = 0;
     m_PresentSpikeUpdateInputUs = 0;
     m_PresentSpikeUpdateTailUs = 0;
-    auto markPresentSpikeUpdatePhase = [&](uint64_t& target)
+    // The submit is timed separately from the phase it runs in.
+    auto submitTimed = [&](uint64_t& phaseBefore, l4d2vr_frame_perf::Counter counterBefore)
         {
-            if (!profilePresentSpikeUpdate)
-                return;
-            const auto now = std::chrono::steady_clock::now();
-            target = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    now - presentSpikeUpdatePhaseStart).count());
-            presentSpikeUpdatePhaseStart = now;
+            phaseBefore += perfPhase.Mark(counterBefore);
+            SubmitVRTextures();
+            m_PresentSpikeUpdateSubmitUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdSubmitUs);
         };
 
     // Consume the queued render-camera bridge on the update thread. dRenderView
@@ -1758,11 +1753,11 @@ void VR::Update()
             SelfTestCaptureEyes(m_D9LeftEyeSurface, m_D9RightEyeSurface, false);
     }
     if (!queuedAtFrameStart)
-        SubmitVRTextures();
+        submitTimed(m_PresentSpikeUpdatePrePoseUs, l4d2vr_frame_perf::kUpdPreUs);
 
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdatePrePoseUs);
+    m_PresentSpikeUpdatePrePoseUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdPreUs);
     bool posesValid = UpdatePosesAndActions();
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdatePosesUs);
+    m_PresentSpikeUpdatePosesUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdPosesUs);
     UpdateAutoMatQueueMode();
     const int queueModeAfterAuto = m_Game ? m_Game->GetMatQueueMode() : 0;
     static int s_LastObservedQueueMode = -999;
@@ -1809,7 +1804,7 @@ void VR::Update()
         }
         s_LastObservedQueueMode = queueModeAfterAuto;
     }
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdateSettingsUs);
+    m_PresentSpikeUpdateSettingsUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdSettingsUs);
     if (!posesValid)
     {
         // Continue using the last known poses so smoothing and aim helpers stay active.
@@ -1817,7 +1812,7 @@ void VR::Update()
 
     if (queuedAtFrameStart)
     {
-        SubmitVRTextures();
+        submitTimed(m_PresentSpikeUpdateSettingsUs, l4d2vr_frame_perf::kUpdSettingsUs);
 
         // Scope lens GPU post-process is delayed until after the eye submit in queued rendering.
         // This keeps the processed overlay texture from racing Source's material queue.
@@ -1846,7 +1841,7 @@ void VR::Update()
             }
         }
     }
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdateSubmitUs);
+    m_PresentSpikeUpdateSubmitUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdSubmitUs);
     // Auto ResetPosition shortly after a level finishes loading.
 
     {
@@ -2045,7 +2040,7 @@ void VR::Update()
         UpdateAutoFlashlight(localPlayer);
     }
 
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdatePlayerUs);
+    m_PresentSpikeUpdatePlayerUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdPlayerUs);
 
     UpdateItemHandFollowsGame();   // 2.0.15 (s15 F10): before the hand change is applied
     UpdateTracking();
@@ -2058,7 +2053,7 @@ void VR::Update()
     if (!m_TextToSpeechEnabled && !m_SpeechToTextSendVoiceEnabled)
         ShutdownTextToSpeechServer();
     UpdateDamageFeedback();
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdateTrackingUs);
+    m_PresentSpikeUpdateTrackingUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdTrackingUs);
 
 
     if (!m_Game->m_VguiSurface)
@@ -2066,7 +2061,7 @@ void VR::Update()
         ReleaseCustomActionInputs();
         PumpSpeechToTextVoiceBroadcast();
         FlushHapticMixer();
-        markPresentSpikeUpdatePhase(m_PresentSpikeUpdateInputUs);
+        m_PresentSpikeUpdateInputUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdInputUs);
         return;
     }
 
@@ -2093,11 +2088,11 @@ void VR::Update()
     // Refresh this independently atomic scalar so the queued render path can
     // late-latch current body yaw instead of waiting one additional update.
     m_RenderRotationOffset.store(m_RotationOffset, std::memory_order_release);
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdateInputUs);
+    m_PresentSpikeUpdateInputUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdInputUs);
 
     PumpSpeechToTextVoiceBroadcast();
     FlushHapticMixer();
-    markPresentSpikeUpdatePhase(m_PresentSpikeUpdateTailUs);
+    m_PresentSpikeUpdateTailUs += perfPhase.Mark(l4d2vr_frame_perf::kUpdTailUs);
 }
 
 bool VR::GetWalkAxis(float& x, float& y) {
@@ -4182,16 +4177,9 @@ void VR::SubmitVRTextures()
             // Keep the submit descriptors, pixels and frame/pose generation together.
             // The Source completion functor takes the same mutex before replacing the pair.
             std::unique_lock<TextureStateMutex> textureLock(m_TextureMutex, std::defer_lock);
-            const auto textureLockStart = profilePresentSpikeSubmit
-                ? std::chrono::steady_clock::now()
-                : std::chrono::steady_clock::time_point{};
+            l4d2vr_frame_perf::PhaseClock waitClock;
             textureLock.lock();
-            if (profilePresentSpikeSubmit)
-            {
-                m_PresentSpikeSubmitTextureLockUs += static_cast<uint64_t>(
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now() - textureLockStart).count());
-            }
+            m_PresentSpikeSubmitTextureLockUs += waitClock.Mark(l4d2vr_frame_perf::kTextureLockUs);
 
             const bool sceneEyePair =
                 leftTexture == &m_VKLeftEye.m_VRTexture &&
@@ -4228,9 +4216,7 @@ void VR::SubmitVRTextures()
             // Queue overlay layout transitions before taking the native VkQueue gate.
             // A staged overlay forces the heavy gate below so these new D3D commands
             // are flushed and synchronized exactly once for the whole consumer batch.
-            const auto prepareStart = profilePresentSpikeSubmit
-                ? std::chrono::steady_clock::now()
-                : std::chrono::steady_clock::time_point{};
+            l4d2vr_frame_perf::PhaseClock prepareClock;
             if (g_D3DVR9)
             {
                 for (size_t i = 0; i < pendingOverlayTextureBinds.count; ++i)
@@ -4257,12 +4243,7 @@ void VR::SubmitVRTextures()
                     return false;
                 }
             }
-            if (profilePresentSpikeSubmit)
-            {
-                m_PresentSpikeSubmitPrepareUs += static_cast<uint64_t>(
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now() - prepareStart).count());
-            }
+            m_PresentSpikeSubmitPrepareUs += prepareClock.Mark(l4d2vr_frame_perf::kDxvkPrepareUs);
 
             struct SubmissionQueueGuard
             {
@@ -4278,18 +4259,11 @@ void VR::SubmitVRTextures()
             {
                 const bool canUsePreparedQueueGate =
                     preparedQueuedEyePair && pendingOverlayTextureBinds.count == 0;
-                const auto queueLockStart = profilePresentSpikeSubmit
-                    ? std::chrono::steady_clock::now()
-                    : std::chrono::steady_clock::time_point{};
+                l4d2vr_frame_perf::PhaseClock queueLockClock;
                 const HRESULT queueLockHr = canUsePreparedQueueGate
                     ? g_D3DVR9->LockPreparedSubmissionQueue()
                     : g_D3DVR9->LockSubmissionQueue();
-                if (profilePresentSpikeSubmit)
-                {
-                    m_PresentSpikeSubmitQueueLockUs += static_cast<uint64_t>(
-                        std::chrono::duration_cast<std::chrono::microseconds>(
-                            std::chrono::steady_clock::now() - queueLockStart).count());
-                }
+                m_PresentSpikeSubmitQueueLockUs += queueLockClock.Mark(l4d2vr_frame_perf::kDxvkSyncUs);
                 if (FAILED(queueLockHr))
                     return false;
                 submissionQueueGuard.locked = true;

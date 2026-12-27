@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <initializer_list>
 
@@ -548,21 +549,96 @@ namespace l4d2vr_pavlov_feel
         }
     }
 
-    // The wall test: the eye to the gun hand and the gun hand to the muzzle
-    // must be clear (fractions of the two traces, 1 = clear). A gun hand
-    // inside a solid (the hand-to-muzzle trace starts solid) is blocked.
-    // 2.0.15 (audit s15 F9): an eye inside a solid (a roomscale lean into a
-    // wall or a prop puts the headset in it) says nothing about the gun: that
-    // stretch is then not used, only the hand-to-muzzle one (it blocked every
-    // shot before).
-    inline bool MuzzleInWall(float eyeToHandFraction, bool eyeToHandStartSolid,
-        float handToMuzzleFraction, bool handToMuzzleStartSolid)
+    // The wall test (2.0.16, review 2.0.15 C5: 55 blocks in a 45 minute
+    // session, many of one frame, each a swallowed shot). Two separate reasons:
+    //  - the barrel is in a wall: the hand-to-muzzle stretch hits something, or
+    //    starts inside it;
+    //  - the hand itself is on the far side of a wall (the reason the eye ray
+    //    exists): the eye does not reach the hand, by more than a graze, and
+    //    does not reach any point around it either (an edge, a door frame or a
+    //    railing between the eye and the hand hides the hand, not its
+    //    surroundings).
+    // An eye inside a solid (a roomscale lean) says nothing about the gun.
+    constexpr float kHandBehindWallMinMeters = 0.05f;
+    constexpr float kHandBehindWallProbeMeters = 0.10f;
+
+    inline bool TraceBlocked(float fraction, bool startSolid)
     {
-        const bool eyeBlocked = !eyeToHandStartSolid &&
-            std::isfinite(eyeToHandFraction) && eyeToHandFraction < 0.999f;
-        const bool muzzleBlocked = handToMuzzleStartSolid ||
-            (std::isfinite(handToMuzzleFraction) && handToMuzzleFraction < 0.999f);
-        return eyeBlocked || muzzleBlocked;
+        return startSolid || (std::isfinite(fraction) && fraction < 0.999f);
+    }
+    inline bool BarrelInWall(float handToMuzzleFraction, bool handToMuzzleStartSolid)
+    {
+        return TraceBlocked(handToMuzzleFraction, handToMuzzleStartSolid);
+    }
+    // Worth probing around the hand: the eye ray stops well before the hand.
+    inline bool HandMaybeBehindWall(float eyeToHandFraction, bool eyeStartSolid, float eyeToHandMeters)
+    {
+        return !eyeStartSolid && std::isfinite(eyeToHandFraction) && std::isfinite(eyeToHandMeters) &&
+            (1.0f - eyeToHandFraction) * eyeToHandMeters >= kHandBehindWallMinMeters;
+    }
+    inline bool HandBehindWall(bool maybe, int probes, int probesBlocked)
+    {
+        return maybe && probes > 0 && probesBlocked == probes;
+    }
+
+    // The block starts only after the wall was there without a gap for this
+    // long, and ends at once: a trigger press is never lost to a single frame.
+    class WallBlockHold
+    {
+    public:
+        static constexpr float kHoldSeconds = 0.08f;
+        // Every frame; returns whether the gun is blocked.
+        bool Update(bool inWall, float dt)
+        {
+            if (!inWall)
+            {
+                Reset();
+                return false;
+            }
+            // The first frame starts the clock: one frame alone, however long
+            // it took (a hitch), never blocks.
+            if (!m_InWall)
+            {
+                m_InWall = true;
+                m_Seconds = 0.0f;
+                m_Frames = 1;
+                return false;
+            }
+            m_Seconds += std::isfinite(dt) && dt > 0.0f ? (dt < 0.04f ? dt : 0.04f) : 0.0f;
+            ++m_Frames;
+            m_Blocked = m_Blocked || (m_Seconds >= kHoldSeconds && m_Frames >= 3);
+            return m_Blocked;
+        }
+        void Reset() { m_InWall = m_Blocked = false; m_Seconds = 0.0f; m_Frames = 0; }
+
+    private:
+        bool m_InWall = false;
+        bool m_Blocked = false;
+        float m_Seconds = 0.0f;
+        int m_Frames = 0;
+    };
+
+    // What counts as a wall: the world, static props, doors, brushes and solid
+    // props. Never the living, bodies, loose items, or small debris.
+    // clientClass: the client's network class name (null: no networked entity,
+    // a client-side ragdoll or gib).
+    inline bool ClassIsWall(const char* clientClass, int collisionGroup)
+    {
+        if (!clientClass || !*clientClass)
+            return false;
+        // Source: 1 debris, 2 debris trigger, 3 interactive debris, 5 player,
+        // 8 player movement, 11 weapon, 12 vehicle clip, 13 projectile.
+        switch (collisionGroup)
+        {
+        case 1: case 2: case 3: case 5: case 8: case 11: case 12: case 13: return false;
+        default: break;
+        }
+        for (const char* part : { "Ragdoll", "Weapon", "Infected", "Witch", "Survivor", "Player", "Projectile", "Gib", "Viewmodel",
+                "ViewModel", "Item_", "Rifle", "Shotgun", "SMG", "Sniper", "Pistol", "Grenade", "FirstAid", "PainPills",
+                "Adrenaline", "PipeBomb", "Molotov", "VomitJar", "Chainsaw" })
+            if (std::strstr(clientClass, part) != nullptr)
+                return false;
+        return true;
     }
 
     // 2.0.15 (audit s15 F9): akimbo / a left-held pistol. The per-hand firing

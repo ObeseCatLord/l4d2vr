@@ -209,14 +209,22 @@ void VR::UpdateItemHandFollowsGame()
     }
     const uint32_t modSerial = m_BodyGripSelectionSerial.load(std::memory_order_acquire) +
         m_GripDrawSerial.load(std::memory_order_acquire) +
-        m_GripTogglePickupSerial.load(std::memory_order_acquire) +
-        m_GripToggleAdoptSerial.load(std::memory_order_acquire) +
         m_ChestSlingTakeSerial.load(std::memory_order_acquire);
     if (modSerial != m_ItemOwnerModSerial)
     {
         m_ItemOwnerModSerial = modSerial;
         m_ItemOwners.ModSelected(nowMs);
     }
+    // 2.0.16 (review 2.0.15 C2): a contact pickup is told apart from the game's
+    // own switches by its item, which was not carried before the request.
+    const uint32_t pickupSerial = m_GripTogglePickupSerial.load(std::memory_order_acquire);
+    if (pickupSerial != m_ItemOwnerPickupSerial)
+    {
+        m_ItemOwnerPickupSerial = pickupSerial;
+        m_ItemOwners.PickupRequested(m_ItemOwnerCarried, l4d2vr_item_hand::OwnerHands::kSlots, nowMs);
+    }
+    for (int i = 0; i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
+        m_ItemOwnerCarried[i] = localPlayer ? reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(i)) : 0u;
     if (!m_AmbidextrousItemHands || !m_IsVREnabled || m_MouseModeEnabled || !localPlayer || m_ItemHandCachedObserver)
     {
         m_ItemOwners.Reset();

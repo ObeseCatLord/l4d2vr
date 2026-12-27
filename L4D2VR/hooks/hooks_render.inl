@@ -2359,6 +2359,35 @@ void __fastcall Hooks::dDrawScreenSpaceRectangle(
 		DebugTextureName(afterCopy0), DebugTextureName(afterCopy1));
 }
 
+// Self-test runs only: every 2 s the average frame, so a run on a slow GPU can
+// compare views by ratio although every frame there is "slow".
+static void HooksPerfPhaseAverages(VR* vr, const l4d2vr_frame_perf::Sample& sample)
+{
+	if (!vr || !vr->m_SelfTestEnabled || sample.frameUs == 0u || sample.frameUs > 5000000u)
+		return;
+	static l4d2vr_frame_perf::Averager s_average;
+	static uint64_t s_since = 0u;
+	static bool s_thirdPerson = false;
+	const uint64_t nowMs = GetTickCount64();
+	if (s_thirdPerson != vr->m_IsThirdPersonCamera)
+	{
+		s_thirdPerson = vr->m_IsThirdPersonCamera;
+		s_average = l4d2vr_frame_perf::Averager{};
+		s_since = nowMs;
+	}
+	s_average.Add(sample);
+	if (nowMs - s_since < 2000u)
+		return;
+	s_since = nowMs;
+	const uint32_t frames = s_average.Frames();
+	const uint64_t maxUs = s_average.MaxFrameUs();
+	char line[1536];
+	l4d2vr_frame_perf::Format(line, sizeof(line), s_average.Take(), vr->GetHmdDisplayFrequencyHz(), frames, s_thirdPerson,
+		vr->m_RenderTpObserver.load(std::memory_order_relaxed) != 0,
+		vr->m_RenderPlayerIncap.load(std::memory_order_relaxed) != 0);
+	Game::logMsg("[VR][PerfAvg] frames=%u max=%.1f ms average of%s", frames, maxUs / 1000.0, line + sizeof("[VR][Perf]") - 1);
+}
+
 static void HooksPerfFrameBoundary(VR* vr)
 {
 	using clock = std::chrono::steady_clock;
@@ -2370,13 +2399,22 @@ static void HooksPerfFrameBoundary(VR* vr)
 	if (s_lastStart != clock::time_point{})
 		sample.frameUs = l4d2vr_frame_perf::ToUs(now - s_lastStart);
 	s_lastStart = now;
+	{
+		static l4d2vr_frame_perf::GpuTotals s_lastTotals{};
+		l4d2vr_frame_perf::GpuTotals totals{};
+		if (g_D3DVR9 && FAILED(g_D3DVR9->GetPerfTotals(&totals)))
+			totals.valid = false;
+		sample.gpu = l4d2vr_frame_perf::Delta(totals, s_lastTotals);
+		s_lastTotals = totals;
+	}
+	HooksPerfPhaseAverages(vr, sample);
 	// Below 50 ms a frame is never "slow" (SlowFrameLog's floor): skip the rest.
 	if (!vr || sample.frameUs <= 50000u)
 		return;
 	const float hz = vr->GetHmdDisplayFrequencyHz();
 	if (!s_slowLog.ShouldLog(sample.frameUs, hz, static_cast<uint64_t>(GetTickCount64())))
 		return;
-	char line[768];
+	char line[1536];
 	l4d2vr_frame_perf::Format(line, sizeof(line), sample, hz, s_slowLog.TakeSlowCount(), vr->m_IsThirdPersonCamera,
 		vr->m_RenderTpObserver.load(std::memory_order_relaxed) != 0,
 		vr->m_RenderPlayerIncap.load(std::memory_order_relaxed) != 0);

@@ -11965,6 +11965,7 @@ void VR::NoteHolsterDrawRequest(int slot, uintptr_t weaponTag, bool leftHand)
     m_DrawRequestTag = weaponTag;
     m_DrawRequestAtMs = GetTickCount64();
     m_DrawRequestLeft = leftHand;
+    m_DrawRequestPhysicalLeft = IsGameplayHandLeftPhysical(leftHand);
 }
 
 void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
@@ -12089,7 +12090,7 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
         const int requestedId = requested ? static_cast<int>(requested->GetWeaponID()) : 0;
         const bool infiniteAmmo = m_Game->GetConVarIntDirect("sv_infinite_ammo", -1) > 0;
         const bool outOfAmmo = l4d2vr_reload_rules::DrawRefusedOutOfAmmo(requestedId, clip, reserve, infiniteAmmo);
-        TriggerPhysicalHandHapticPulse(IsGameplayHandLeftPhysical(m_DrawRequestLeft), 0.03f, 60.0f, 0.5f, 2);
+        TriggerPhysicalHandHapticPulse(m_DrawRequestPhysicalLeft, 0.03f, 60.0f, 0.5f, 2);
         Game::logMsg("[VR][Watchdog] draw refused: slot%d %s was not deployed by the game within %llu ms (clip %d reserve %d%s)",
             m_DrawRequestSlot + 1, weaponClass(requested) ? weaponClass(requested) : "(empty slot)",
             static_cast<unsigned long long>(wd::kDrawRefusedMs), clip, reserve, outOfAmmo ? ": out of ammo" : "");
@@ -12102,6 +12103,8 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
         // instead, but only into empty hands (2.0.15, s15 F16: never replace
         // an item a hand holds, never drop a carried prop).
         const bool handsEmpty = !active || s.handsStowed;
+        const bool squeezedLeft = m_DrawRequestLeft, squeezedPhysicalLeft = m_DrawRequestPhysicalLeft;
+        bool substituted = false;
         if (outOfAmmo && m_DrawRequestSlot == 0 && player && handsEmpty && !ClassicGameplayActive())
         {
             C_WeaponCSBase* const secondary = static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1));
@@ -12111,12 +12114,22 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
                 char command[64];
                 std::snprintf(command, sizeof(command), "use %s", cls);
                 m_Game->ClientCmd_Unrestricted(command);
-                Game::logMsg("[VR][Watchdog] empty long gun refused: drew the secondary %s instead", cls);
+                // 2.0.16 (review 2.0.15 C1): it is that hand's draw: it lands in
+                // the hand that squeezed, not in the pistol's remembered hand.
+                const uintptr_t secondaryTag = reinterpret_cast<uintptr_t>(secondary);
+                if (m_AmbidextrousItemHands)
+                    m_FreeHandDraw.Start(1, squeezedPhysicalLeft, secondaryTag, now);
+                NoteHolsterDrawRequest(1, secondaryTag, squeezedLeft);
+                m_DrawRequestPhysicalLeft = squeezedPhysicalLeft;
+                substituted = true;
+                Game::logMsg("[VR][Watchdog] empty long gun refused: drew the secondary %s instead (%s hand)", cls,
+                    squeezedPhysicalLeft ? "left" : "right");
             }
         }
         m_HolsterInstantDrawSlot.store(-1, std::memory_order_release);
         m_HolsterInstantDrawUntilMs.store(0u, std::memory_order_release);
-        m_DrawRequestSlot = -1;
+        if (!substituted)
+            m_DrawRequestSlot = -1;
     }
     // 2.0.13: the recoveries below deploy weapons by command; classic never
     // automates inputs (and has no stowed or held-item states to get stuck in).

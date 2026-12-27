@@ -1975,9 +1975,10 @@ void VR::UpdateTracking()
     // Pavlov recoil: kick the gun (aim basis and grip position) relative to
     // the hand, after the two-handed aim line, before the scope, aim line and
     // viewmodel read the basis.
-    UpdateWeaponRecoil(localPlayer);
     // 2.0.14 (Physical): is the gun's muzzle inside a wall? (CreateMove holds fire.)
+    // 2.0.16: tested before the kick, or a burst under a low ceiling blocks itself.
     UpdateMuzzleWallBlock(localPlayer);
+    UpdateWeaponRecoil(localPlayer);
 
     // Update scope camera pose + look-through activation
     const bool forceScopeForThirdPersonFrontView = m_ThirdPersonFrontViewEnabled && m_IsThirdPersonCamera;

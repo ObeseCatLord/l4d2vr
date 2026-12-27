@@ -2490,6 +2490,8 @@ public:
 	// 2.0.12 (review s12 G4): a holster draw the game refuses.
 	std::atomic<uint32_t> m_HolsterDrawRefusedCount{ 0u };
 	uint32_t m_ItemOwnerModSerial = 0u;
+	uint32_t m_ItemOwnerPickupSerial = 0u;                                          // contact pickups seen (2.0.16)
+	uintptr_t m_ItemOwnerCarried[l4d2vr_item_hand::OwnerHands::kSlots] = {};       // the slots one frame ago
 	std::atomic<uint32_t> m_ItemAutoReturnCount{ 0u };
 	// Gameplay right hand (the item hand) is the physical left controller.
 	bool ItemHandIsPhysicalLeft() const
@@ -3082,6 +3084,7 @@ public:
     uint64_t m_DrawRequestAtMs = 0u;
     uintptr_t m_DrawRequestTag = 0u;
     bool m_DrawRequestLeft = false;
+    bool m_DrawRequestPhysicalLeft = false;   // that hand's controller at the squeeze
     l4d2vr_control_watchdog::Watchdog m_ControlWatchdog;
     unsigned m_ControlWatchdogTriedSlots = 0u;
     // 2.0.12: a fully empty long gun (clip 0, reserve 0) switches to the secondary once.
@@ -4456,7 +4459,7 @@ public:
 	vr::VRActionHandle_t m_ActionFriendlyFireBlockToggle = vr::k_ulInvalidActionHandle;
 	bool m_BlockFireOnFriendlyAimEnabled = false; // toggled by SteamVR binding
 	// 2.0.14 (Physical, Pavlov SPEC 2.4): a gun whose muzzle is inside a wall
-	// (the eye -> gun hand -> muzzle line is not clear) does not fire: the
+	// for a moment (vr_pavlov_feel.h WallBlockHold) does not fire: the
 	// trigger gives the dry click, the gun hand a slow pulse after 0.5 s and
 	// every 0.75 s, and the scope picture is off. Client-side only: the
 	// attack button is simply not sent.
@@ -4472,6 +4475,7 @@ public:
 	std::atomic<bool> m_MuzzleInWallLeft{ false };
 	std::atomic<bool> m_MuzzleWallPerHand{ false };
 	l4d2vr_pavlov_feel::WallPulseTimer m_MuzzleWallPulseLeft;
+	l4d2vr_pavlov_feel::WallBlockHold m_MuzzleWallHold, m_MuzzleWallHoldLeft;   // 2.0.16: no one-frame blocks
 	void UpdateMuzzleWallBlock(C_BasePlayer* localPlayer);
 	bool MuzzleWallBlocksFire() const
 	{

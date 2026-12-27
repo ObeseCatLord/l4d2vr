@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 namespace l4d2vr_frame_perf
 {
@@ -32,9 +33,64 @@ namespace l4d2vr_frame_perf
         kHudUs,             // wrist/hand HUD overlays
         kLogLines,
         kLogUs,
-        kFaults,            // memory reads caught by SEH (expensive under Wine)
+        kFaults,            // memory reads and guarded blocks caught by SEH (expensive under Wine)
+        // 2.0.16 (review 2.0.15 B3): the phases of VR::Update, in order.
+        kUpdLockUs,         // the config lock and the compositor frame lock
+        kUpdPreUs,          // up to the submit (menu, focus, self-test shot)
+        kUpdSubmitUs,       // SubmitVRTextures
+        kUpdPosesUs,        // xrWaitFrame, poses, actions
+        kUpdSettingsUs,
+        kUpdPlayerUs,
+        kUpdTrackingUs,
+        kUpdInputUs,
+        kUpdTailUs,
+        // ... and the waits inside them (and inside the HUD).
+        kTextureLockUs,     // m_TextureMutex before the submit
+        kDxvkPrepareUs,     // TransferSurface of the eyes and overlays
+        kDxvkSyncUs,        // LockSubmissionQueue: flush, CS thread, VkQueue
+        kSwapchainWaitUs,   // xrAcquireSwapchainImage + xrWaitSwapchainImage
+        kGpuFenceUs,        // the eye and overlay copy fences (the GPU's own work)
+        kXrFrameCallsUs,    // xrBeginFrame + xrEndFrame
         kCounterCount
     };
+
+    // 2.0.16: running totals of DXVK's own statistics (dxvk_stats.h). The GPU
+    // is busy while a submission is unfinished, so frame time minus the idle
+    // time is what the GPU (not the game thread) needed.
+    struct GpuTotals
+    {
+        bool valid = false;
+        uint64_t gpuIdleUs = 0;
+        uint64_t csIdleUs = 0;
+        uint64_t csSyncUs = 0;
+        uint64_t gpuSyncUs = 0;
+        uint64_t draws = 0;
+        uint64_t renderPasses = 0;
+        uint64_t barriers = 0;
+        uint64_t submits = 0;
+        uint64_t pipelines = 0;   // graphics pipelines and libraries built so far
+    };
+
+    // The difference between two totals (a counter never runs backwards; a new
+    // device starts again at 0).
+    inline GpuTotals Delta(const GpuTotals& now, const GpuTotals& before)
+    {
+        GpuTotals d{};
+        if (!now.valid || !before.valid)
+            return d;
+        const auto diff = [](uint64_t a, uint64_t b) { return a > b ? a - b : uint64_t{ 0 }; };
+        d.valid = true;
+        d.gpuIdleUs = diff(now.gpuIdleUs, before.gpuIdleUs);
+        d.csIdleUs = diff(now.csIdleUs, before.csIdleUs);
+        d.csSyncUs = diff(now.csSyncUs, before.csSyncUs);
+        d.gpuSyncUs = diff(now.gpuSyncUs, before.gpuSyncUs);
+        d.draws = diff(now.draws, before.draws);
+        d.renderPasses = diff(now.renderPasses, before.renderPasses);
+        d.barriers = diff(now.barriers, before.barriers);
+        d.submits = diff(now.submits, before.submits);
+        d.pipelines = diff(now.pipelines, before.pipelines);
+        return d;
+    }
 
     inline std::atomic<uint64_t> g_Counters[kCounterCount]{};
 
@@ -80,6 +136,27 @@ namespace l4d2vr_frame_perf
     {
         uint64_t frameUs = 0;
         uint64_t values[kCounterCount] = {};
+        GpuTotals gpu{};   // this frame's share
+    };
+
+    // Splits one stretch of code into consecutive phases: each Mark adds the
+    // time since the previous one to a counter. Always on (two clock reads).
+    class PhaseClock
+    {
+    public:
+        explicit PhaseClock(std::chrono::steady_clock::time_point start) : m_Start(start) {}
+        PhaseClock() : m_Start(std::chrono::steady_clock::now()) {}
+        uint64_t Mark(Counter counter)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const uint64_t us = ToUs(now - m_Start);
+            Add(counter, us);
+            m_Start = now;
+            return us;
+        }
+
+    private:
+        std::chrono::steady_clock::time_point m_Start;
     };
 
     // Takes (and clears) everything counted since the previous call.
@@ -88,6 +165,54 @@ namespace l4d2vr_frame_perf
         for (int i = 0; i < kCounterCount; ++i)
             out.values[i] = g_Counters[i].exchange(0, std::memory_order_relaxed);
     }
+
+    // Sums frames for an average line (self-test runs compare first and third
+    // person with it; a player's log only gets the slow-frame line).
+    class Averager
+    {
+    public:
+        void Add(const Sample& s)
+        {
+            ++m_Frames;
+            m_Sum.frameUs += s.frameUs;
+            m_MaxFrameUs = s.frameUs > m_MaxFrameUs ? s.frameUs : m_MaxFrameUs;
+            for (int i = 0; i < kCounterCount; ++i)
+                m_Sum.values[i] += s.values[i];
+            if (!s.gpu.valid)
+                return;
+            m_Sum.gpu.valid = true;
+            m_Sum.gpu.gpuIdleUs += s.gpu.gpuIdleUs;
+            m_Sum.gpu.csIdleUs += s.gpu.csIdleUs;
+            m_Sum.gpu.csSyncUs += s.gpu.csSyncUs;
+            m_Sum.gpu.gpuSyncUs += s.gpu.gpuSyncUs;
+            m_Sum.gpu.draws += s.gpu.draws;
+            m_Sum.gpu.renderPasses += s.gpu.renderPasses;
+            m_Sum.gpu.barriers += s.gpu.barriers;
+            m_Sum.gpu.submits += s.gpu.submits;
+            m_Sum.gpu.pipelines += s.gpu.pipelines;
+        }
+        uint32_t Frames() const { return m_Frames; }
+        uint64_t MaxFrameUs() const { return m_MaxFrameUs; }
+        // The average frame since the last Take (pipelines stay a total).
+        Sample Take()
+        {
+            Sample a = m_Sum;
+            const uint64_t n = m_Frames ? m_Frames : 1u;
+            a.frameUs /= n;
+            for (uint64_t& v : a.values)
+                v /= n;
+            for (uint64_t* v : { &a.gpu.gpuIdleUs, &a.gpu.csIdleUs, &a.gpu.csSyncUs, &a.gpu.gpuSyncUs, &a.gpu.draws,
+                    &a.gpu.renderPasses, &a.gpu.barriers, &a.gpu.submits })
+                *v /= n;
+            *this = Averager{};
+            return a;
+        }
+
+    private:
+        Sample m_Sum{};
+        uint32_t m_Frames = 0;
+        uint64_t m_MaxFrameUs = 0;
+    };
 
     // Slow frame: longer than 3 display periods (and 50 ms at least, so a
     // 144 Hz headset does not report every 21 ms hitch); one line per second.
@@ -123,6 +248,29 @@ namespace l4d2vr_frame_perf
         uint32_t m_SlowSinceLog = 0;
     };
 
+    // The second half of the line: what VR::Update waited for, and the GPU.
+    inline int FormatParts(char* out, size_t size, const Sample& s)
+    {
+        const auto ms = [](uint64_t us) { return us / 1000.0; };
+        const uint64_t* v = s.values;
+        const int n = std::snprintf(out, size,
+            " | Update: locks %.1f pre %.1f submit %.1f poses %.1f settings %.1f player %.1f tracking %.1f input %.1f tail %.1f ms"
+            " | waits: textureLock %.1f dxvkPrepare %.1f dxvkSync %.1f swapchain %.1f gpuFence %.1f xrFrame %.1f ms",
+            ms(v[kUpdLockUs]), ms(v[kUpdPreUs]), ms(v[kUpdSubmitUs]), ms(v[kUpdPosesUs]), ms(v[kUpdSettingsUs]),
+            ms(v[kUpdPlayerUs]), ms(v[kUpdTrackingUs]), ms(v[kUpdInputUs]), ms(v[kUpdTailUs]),
+            ms(v[kTextureLockUs]), ms(v[kDxvkPrepareUs]), ms(v[kDxvkSyncUs]), ms(v[kSwapchainWaitUs]),
+            ms(v[kGpuFenceUs]), ms(v[kXrFrameCallsUs]));
+        if (n < 0 || static_cast<size_t>(n) >= size || !s.gpu.valid)
+            return n;
+        const auto busy = [&](uint64_t idle) { return ms(s.frameUs > idle ? s.frameUs - idle : 0); };
+        const int g = std::snprintf(out + n, size - static_cast<size_t>(n),
+            " | gpu busy %.1f ms, cs thread busy %.1f ms, %llu draws, %llu passes, %llu barriers, %llu submits, %llu new pipelines",
+            busy(s.gpu.gpuIdleUs), busy(s.gpu.csIdleUs), (unsigned long long)s.gpu.draws,
+            (unsigned long long)s.gpu.renderPasses, (unsigned long long)s.gpu.barriers,
+            (unsigned long long)s.gpu.submits, (unsigned long long)s.gpu.pipelines);
+        return g < 0 ? n : n + g;
+    }
+
     inline int Format(char* out, size_t size, const Sample& s, float displayHz, uint32_t slowFrames,
         bool thirdPerson, bool observer, bool incap)
     {
@@ -130,7 +278,7 @@ namespace l4d2vr_frame_perf
         const uint64_t* v = s.values;
         const uint64_t outside = s.frameUs > v[kRenderViewUs] ? s.frameUs - v[kRenderViewUs] : 0;
         const uint64_t drawOwn = v[kModelDrawUs] > v[kModelEngineUs] ? v[kModelDrawUs] - v[kModelEngineUs] : 0;
-        return std::snprintf(out, size,
+        const int head = std::snprintf(out, size,
             "[VR][Perf] slow frame %.1f ms (display %.1f Hz, %u slow since the last line): renderView %.1f ms "
             "(eyes %.1f ms, %llu passes, extra passes %.1f ms) | models %llu: hook %.1f ms + engine %.1f ms | "
             "worldPose %.1f ms (%llu calls, %llu solves) weaponPose %.1f ms | outside renderView %.1f ms: "
@@ -142,5 +290,9 @@ namespace l4d2vr_frame_perf
             (unsigned long long)v[kWorldPoseSolves], ms(v[kWeaponPoseUs]), ms(outside), ms(v[kVrUpdateUs]),
             ms(v[kCreateMoveUs]), ms(v[kHudUs]), (unsigned long long)v[kLogLines], ms(v[kLogUs]),
             (unsigned long long)v[kFaults], thirdPerson ? 1 : 0, observer ? 1 : 0, incap ? 1 : 0);
+        if (head < 0 || static_cast<size_t>(head) >= size)
+            return head;
+        const int parts = FormatParts(out + head, size - static_cast<size_t>(head), s);
+        return parts < 0 ? head : head + parts;
     }
 }

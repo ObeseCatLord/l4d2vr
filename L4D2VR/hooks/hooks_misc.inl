@@ -26066,6 +26066,19 @@ namespace
         angles = picker.gripPickupAimAngles;
         return IsFiniteVector3(origin) && IsFiniteViewAngle(angles);
     }
+    // Either way a hand contact pickup is known: its own command runs right now
+    // (reason 8, dPistolPlayerRunCommand), or it was decoded moments ago.
+    static bool TryGetHandPickupPose(void* player, Vector& origin, QAngle& angles)
+    {
+        if (player && Hooks::m_ServerCommandControllerAimOverride && Hooks::m_ServerCommandControllerAimReason == 8 &&
+            player == Hooks::m_ServerCommandControllerAimPlayer)
+        {
+            origin = Hooks::m_ServerCommandControllerAimOrigin;
+            angles = Hooks::m_ServerCommandControllerAimAngles;
+            return IsFiniteVector3(origin) && IsFiniteViewAngle(angles);
+        }
+        return TryGetFreshPickupAim(player, origin, angles);
+    }
     static void ConsumePickupAim(void* player)
     {
         const int index = ServerPlayerIndexOf(player);
@@ -26306,8 +26319,10 @@ const QAngle* Hooks::dServerPlayerEyeAngles(void* ecx, void* edx)
                 controllerAngles.y,
                 controllerAngles.z);
         }
-        Hooks::m_ServerCommandControllerAimAngles = controllerAngles;
-        return &Hooks::m_ServerCommandControllerAimAngles;
+        // Its own storage: the command's aim angles are still needed (2.0.16).
+        static thread_local QAngle s_overrideAngles{};
+        s_overrideAngles = controllerAngles;
+        return &s_overrideAngles;
     }
 
     return hkServerPlayerEyeAngles.fOriginal(ecx);
@@ -26450,6 +26465,205 @@ namespace
     };
 }
 
+namespace
+{
+    // The game's own rule: CTerrorPlayer::IsUseableEntity(entity, 0), the call
+    // FindUseEntity makes for each candidate (vtable + 0x6E0 in this build).
+    // The slot is only trusted while FindUseEntity itself still uses it.
+    static bool ServerPlayerMayUse(void* player, void* entity)
+    {
+        constexpr std::uint32_t kSlotBytes = 0x6E0u;
+        static int s_slotTrusted = -1;
+        if (!Hooks::m_Game || !Hooks::m_Game->m_Offsets || !Hooks::m_Game->m_Offsets->FindUseEntity.valid)
+            return false;
+#ifdef _MSC_VER
+        __try
+#endif
+        {
+            if (s_slotTrusted < 0)
+            {
+                s_slotTrusted = 0;
+                const auto* code = reinterpret_cast<const unsigned char*>(Hooks::m_Game->m_Offsets->FindUseEntity.address);
+                for (size_t i = 16; i < 0x600u && s_slotTrusted == 0; ++i)
+                {
+                    // mov r32, [r32 + 6E0h]; push 0
+                    std::uint32_t displacement = 0u;
+                    std::memcpy(&displacement, code + i + 2, sizeof(displacement));
+                    if (code[i] == 0x8Bu && (code[i + 1] & 0xC0u) == 0x80u && displacement == kSlotBytes &&
+                        code[i + 6] == 0x6Au && code[i + 7] == 0x00u)
+                        s_slotTrusted = 1;
+                }
+                if (s_slotTrusted == 0)
+                    Game::logMsg("[VR][PickupAim] the game's use check was not found in this server.dll: hand contact pickup is off");
+            }
+            if (s_slotTrusted != 1)
+                return false;
+            void** const vtable = *reinterpret_cast<void***>(player);
+            using IsUseableEntity = bool(__thiscall*)(void*, void*, unsigned int);
+            return reinterpret_cast<IsUseableEntity>(vtable[kSlotBytes / sizeof(void*)])(player, entity, 0u);
+        }
+#ifdef _MSC_VER
+        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+#endif
+    }
+
+    // Distance from a point to the entity's own (turned) collision box, and
+    // the point of the box nearest to it.
+    static bool ServerItemDistance(void* entity, const Vector& point, float& distance, Vector& center)
+    {
+#ifdef _MSC_VER
+        __try
+#endif
+        {
+            void* const collideable = static_cast<IServerUnknown*>(entity)->GetCollideable();
+            if (!collideable)
+                return false;
+            // ICollideable in this build: 1 OBBMins, 2 OBBMaxs, 8 GetCollisionOrigin, 9 GetCollisionAngles.
+            void** const table = *reinterpret_cast<void***>(collideable);
+            using VectorFn = const Vector& (__thiscall*)(void*);
+            using AnglesFn = const QAngle& (__thiscall*)(void*);
+            const Vector mins = reinterpret_cast<VectorFn>(table[1])(collideable);
+            const Vector maxs = reinterpret_cast<VectorFn>(table[2])(collideable);
+            const Vector origin = reinterpret_cast<VectorFn>(table[8])(collideable);
+            const QAngle angles = reinterpret_cast<AnglesFn>(table[9])(collideable);
+            if (!IsFiniteVector3(mins) || !IsFiniteVector3(maxs) || !IsFiniteVector3(origin) || !IsFiniteViewAngle(angles))
+                return false;
+            Vector f{}, r{}, u{};
+            QAngle::AngleVectors(angles, &f, &r, &u);
+            const Vector delta = point - origin;
+            const Vector middle = (mins + maxs) * 0.5f;
+            center = origin + f * middle.x - r * middle.y + u * middle.z;
+            if ((maxs - mins).Length() < l4d2vr_hand_pickup::kMaxItemDiagonal)
+                distance = l4d2vr_interaction::PointBoxDistance(
+                    Vector(DotProduct(delta, f), -DotProduct(delta, r), DotProduct(delta, u)), mins, maxs);
+            else
+                distance = delta.Length();
+            return std::isfinite(distance);
+        }
+#ifdef _MSC_VER
+        __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+#endif
+    }
+
+    // Walls and doors; items, props and players on the way do not hide an item.
+    class HandPickupSightFilter final : public CTraceFilter
+    {
+    public:
+        HandPickupSightFilter() : CTraceFilter(nullptr, 0) {}
+        bool ShouldHitEntity(IHandleEntity* entity, int) override
+        {
+            char cls[64] = {};
+            return entity && !ServerHandleEntityIsPlayer(entity) &&
+                ManualCarryImpactReadServerClassName(entity, cls, sizeof(cls)) &&
+                (std::strncmp(cls, "func_", 5) == 0 || std::strncmp(cls, "prop_door", 9) == 0 || std::strcmp(cls, "worldspawn") == 0);
+        }
+    };
+    static bool ServerSightLineClear(const Vector& from, const Vector& to)
+    {
+        const float length = (to - from).Length();
+        if (!(length > 0.5f))
+            return std::isfinite(length);
+        Ray_t ray;
+        ray.Init(from, to);
+        HandPickupSightFilter filter;
+        trace_t trace{};
+        trace.fraction = 1.0f;
+        if (!TraceRemoteHandSafe(Hooks::m_Game->m_EngineTraceServer, ray, &filter, &trace))
+            return false;
+        return l4d2vr_hand_pickup::SightLineClear(trace.startsolid || trace.allsolid, trace.fraction, length);
+    }
+
+    static void* ServerEntityFromEdictArray(void* player, int playerIndex, int index)
+    {
+#ifdef _MSC_VER
+        __try
+#endif
+        {
+            const auto playerEdict = *reinterpret_cast<const std::uintptr_t*>(static_cast<unsigned char*>(player) + 0x28);
+            if (!playerEdict)
+                return nullptr;
+            const auto* edict = reinterpret_cast<const CBaseEdict*>(playerEdict +
+                static_cast<std::intptr_t>(index - playerIndex) * static_cast<std::intptr_t>(sizeof(l4d2vr_edict::Layout32)));
+            return edict->m_pUnk && (edict->m_fStateFlags & 2) == 0 ? edict->m_pUnk->GetBaseEntity() : nullptr;   // FL_EDICT_FREE
+        }
+#ifdef _MSC_VER
+        __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
+#endif
+    }
+
+    // What the hand touches: the nearest pickup within the grab reach of the
+    // decoded hand that the game lets this player use and that is in sight.
+    static Server_BaseEntity* ResolveServerHandPickup(void* player, const Vector& hand)
+    {
+        const int playerIndex = ServerPlayerIndexOf(player);
+        if (playerIndex <= 0 || !Hooks::m_Game->m_EngineTraceServer)
+            return nullptr;
+        int executingIndex = -1;
+        l4d2vr_pistol::Hand pickupHand = l4d2vr_pistol::Hand::None;
+        const bool offHand = TryGetExecutingPistolPickup(player, executingIndex, pickupHand) &&
+            pickupHand == l4d2vr_pistol::Hand::Left;
+        l4d2vr_hand_pickup::Nearest<void*> nearest;
+        for (int index = static_cast<int>(Game::kMaxPlayers); index < 2048; ++index)
+        {
+            void* const entity = ServerEntityFromEdictArray(player, playerIndex, index);
+            Vector origin{};
+            if (!entity || !ManualCarryImpactReadOrigin(entity, origin) ||
+                (origin - hand).LengthSqr() > l4d2vr_hand_pickup::kMaxItemDiagonal * l4d2vr_hand_pickup::kMaxItemDiagonal)
+                continue;
+            char cls[64] = {};
+            if (!ManualCarryImpactReadServerClassName(entity, cls, sizeof(cls)))
+                continue;
+            ObjectPullWeaponSpawnSnapshot spawn{};
+            const bool spawnerIsPistol = offHand && std::strcmp(cls, "weapon_spawn") == 0 &&
+                ObjectPullReadWeaponSpawnSnapshot(entity, spawn) &&
+                spawn.weaponId == static_cast<int>(C_WeaponCSBase::WeaponID::PISTOL);
+            float distance = 0.0f;
+            Vector center{};
+            if (l4d2vr_hand_pickup::ClassTakesPart(cls, offHand, spawnerIsPistol) &&
+                ServerItemDistance(entity, hand, distance, center))
+                nearest.Offer(entity, distance);
+        }
+        Vector eye{};
+        const bool eyeKnown = ReadServerNativeEye(player, eye);
+        const bool eyeSeesHand = eyeKnown && ServerSightLineClear(eye, hand);
+        void* found = nullptr;
+        float foundDistance = 0.0f;
+        int refusedByGame = 0, hidden = 0;
+        for (size_t i = 0; i < nearest.Count() && !found; ++i)
+        {
+            void* const entity = nearest[i].entity;
+            float distance = 0.0f;
+            Vector center{};
+            if (!ServerPlayerMayUse(player, entity))
+                ++refusedByGame;
+            else if (!ServerItemDistance(entity, hand, distance, center) ||
+                !l4d2vr_hand_pickup::InSight(eyeKnown && ServerSightLineClear(eye, center), eyeSeesHand,
+                    ServerSightLineClear(hand, center)))
+                ++hidden;
+            else
+            {
+                found = entity;
+                foundDistance = nearest[i].distance;
+            }
+        }
+        static uint64_t s_lastLog = 0u;
+        const uint64_t nowMs = GetTickCount64();
+        if (nowMs - s_lastLog >= 250u)
+        {
+            s_lastLog = nowMs;
+            char cls[64] = {};
+            if (!found || !ManualCarryImpactReadServerClassName(found, cls, sizeof(cls)))
+                std::snprintf(cls, sizeof(cls), found ? "?" : "nothing");
+            Game::logMsg("[VR][PickupAim] hand contact pickup player=%d %s hand=(%.0f %.0f %.0f) found=%s at %.1f units "
+                "(reach %.1f: %d in reach, %d not usable, %d behind a wall; nearest item %.1f units)",
+                playerIndex, offHand ? "off hand" : "item hand", hand.x, hand.y, hand.z, cls, foundDistance,
+                l4d2vr_hand_pickup::kReachUnits, static_cast<int>(nearest.Count()), refusedByGame, hidden,
+                nearest.HasClosest() ? nearest.ClosestDistance() : -1.0f);
+        }
+        return static_cast<Server_BaseEntity*>(found);
+    }
+}
+
 void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
 {
     bool objectPullUse = false;
@@ -26510,7 +26724,7 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
     } pickupLog{ ecx, useEntity, objectPullUse ? "object pull" : "head (vanilla aim)" };
     Vector handOrigin;
     QAngle handAngles;
-    if (TryGetFreshPickupAim(ecx, handOrigin, handAngles))
+    if (TryGetHandPickupPose(ecx, handOrigin, handAngles))
     {
         // 2.0.15 (s15c A): the empty hand's contact pickup: from the hand.
         pickupLog.path = "hand contact pickup";
@@ -26573,7 +26787,7 @@ void Hooks::dPlayerUse(void* ecx, void* edx, void* useEntity)
         useEntity);
 }
 
-Server_BaseEntity* Hooks::dFindUseEntity(void* ecx, void* edx, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra)
+Server_BaseEntity* Hooks::dFindUseEntity(void* ecx, void* edx, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra)
 {
     const auto rememberPistol = [&](Server_BaseEntity* candidate)
     {
@@ -26587,26 +26801,13 @@ Server_BaseEntity* Hooks::dFindUseEntity(void* ecx, void* edx, float radius, flo
     }
 
     {
-        // 2.0.15 (s15c A): the empty hand's contact pickup is resolved around
-        // the hand (Pavlov grab reach), for the listen host's own player too.
+        // The empty hand's contact pickup is what the hand touches (2.0.16,
+        // review 2.0.15 A1), never what the head or the palm points at.
         Vector handOrigin;
         QAngle handAngles;
-        if (m_VR && TryGetFreshPickupAim(ecx, handOrigin, handAngles))
+        if (TryGetHandPickupPose(ecx, handOrigin, handAngles))
         {
-            ScopedServerUseControllerAimOverride useAim(ecx, handOrigin, handAngles);
-            Server_BaseEntity* const found = hkFindUseEntity.fOriginal(ecx, 0.24f * m_VR->m_VRScale, -1.0f, -1.0f,
-                traceResult, extra);
-            static uint64_t s_lastHandFindLog = 0u;
-            const uint64_t nowMs = GetTickCount64();
-            if (nowMs - s_lastHandFindLog >= 250u)
-            {
-                s_lastHandFindLog = nowMs;
-                char cls[128] = {};
-                if (!found || !ManualCarryImpactReadServerClassName(found, cls, sizeof(cls)))
-                    std::snprintf(cls, sizeof(cls), found ? "?" : "nothing");
-                Game::logMsg("[VR][PickupAim] FindUseEntity player=%d path=hand contact pickup hand=(%.0f %.0f %.0f) found=%s",
-                    ServerPlayerIndexOf(ecx), handOrigin.x, handOrigin.y, handOrigin.z, cls);
-            }
+            Server_BaseEntity* const found = ResolveServerHandPickup(ecx, handOrigin);
             return rememberPistol(found);
         }
     }
@@ -26648,12 +26849,10 @@ Server_BaseEntity* Hooks::dFindUseEntity(void* ecx, void* edx, float radius, flo
                 controllerAngles.x, controllerAngles.y, controllerAngles.z);
         }
         ScopedServerUseControllerAimOverride useAim(ecx, controllerOrigin, controllerAngles);
-        const bool grip = m_ServerCommandControllerAimReason == 8;
-        return rememberPistol(hkFindUseEntity.fOriginal(ecx, grip ? 0.24f * m_VR->m_VRScale : radius,
-            grip ? -1.0f : dotLimit, grip ? -1.0f : defaultDotLimit, traceResult, extra));
+        return rememberPistol(hkFindUseEntity.fOriginal(ecx, radius, nearDistance, dotLimit, traceResult, extra));
     }
 
-    return rememberPistol(hkFindUseEntity.fOriginal(ecx, radius, dotLimit, defaultDotLimit, traceResult, extra));
+    return rememberPistol(hkFindUseEntity.fOriginal(ecx, radius, nearDistance, dotLimit, traceResult, extra));
 }
 
 static C_BaseEntity* ObjectPullGetClientNativeHighlightTarget(
@@ -26716,7 +26915,8 @@ static C_BaseEntity* ObjectPullGetClientNativeHighlightTarget(
     return nullptr;
 }
 
-static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* candidate, bool left)
+static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* candidate, bool left,
+    float* contactDistance = nullptr)
 {
     // 2.0.15: the item hand's contact pickup follows HandContactPickupEnabled;
     // the off hand's akimbo pistol pickup keeps the 2.0.14 gate (s15b #1).
@@ -26779,6 +26979,8 @@ static bool GripPickupCandidateTouchesHand(Game* game, VR* vr, C_BaseEntity* can
                     distance = l4d2vr_interaction::PointBoxDistance(local, mins, maxs);
             }
         }
+        if (contactDistance)
+            *contactDistance = distance;
         return std::isfinite(distance) && std::isfinite(vr->m_VRScale) &&
             vr->m_VRScale > 0.001f && distance <= 0.18f * vr->m_VRScale;
     }
@@ -26794,12 +26996,14 @@ static bool TraceGripContact(IEngineTrace* engine, const Ray_t& ray, CTraceFilte
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
-static void RefreshGripPickupContact(VR* vr, Game* game, C_BasePlayer* player, bool left)
+// Offers the pickup the hand touches and returns it (the nearest one, the same
+// rule the host uses in ResolveServerHandPickup).
+static C_BaseEntity* RefreshGripPickupContact(VR* vr, Game* game, C_BasePlayer* player, bool left)
 {
     if (!vr || !game || !player || !game->m_EngineTrace || !vr->m_IsVREnabled ||
         !(left ? vr->m_GripReleaseDropEnabled : vr->HandContactPickupActive()) ||
         !std::isfinite(vr->m_VRScale) || vr->m_VRScale <= 0.001f)
-        return;
+        return nullptr;
     class ContactFilter final : public CTraceFilter
     {
     public:
@@ -26808,29 +27012,37 @@ static void RefreshGripPickupContact(VR* vr, Game* game, C_BasePlayer* player, b
         bool ShouldHitEntity(IHandleEntity* entity, int) override
         {
             auto* candidate = reinterpret_cast<C_BaseEntity*>(entity);
-            if (candidate != player && GripPickupCandidateTouchesHand(game, vr, candidate, left)) contact = true;
+            float distance = 0.0f;
+            if (candidate != player && GripPickupCandidateTouchesHand(game, vr, candidate, left, &distance) &&
+                (!contact || distance < contactDistance))
+            {
+                contact = candidate;
+                contactDistance = distance;
+            }
             // Query the overlap; native IN_USE remains responsible for pickup.
             return false;
         }
         TraceType GetTraceType() const override { return TraceType::TRACE_ENTITIES_ONLY; }
-        bool contact = false;
+        C_BaseEntity* contact = nullptr;
+        float contactDistance = 0.0f;
     private:
         Game* game; VR* vr; C_BasePlayer* player; bool left;
     } filter(game, vr, player, left);
     const Vector hand = left ? vr->GetLeftControllerAbsPos() : vr->GetRightControllerAbsPos();
-    if (!IsFiniteVector3(hand)) return;
+    if (!IsFiniteVector3(hand)) return nullptr;
     // 2.0.12: Pavlov's hand grab volume (11.5 cm; was an 18 cm box).
     const float extent = l4d2vr_grab::kHandSphereRadiusMeters * vr->m_VRScale;
     Ray_t ray;
     ray.Init(hand, hand, Vector(-extent, -extent, -extent), Vector(extent, extent, extent));
     trace_t trace{};
-    if (!TraceGripContact(game->m_EngineTrace, ray, &filter, &trace)) return;
+    if (!TraceGripContact(game->m_EngineTrace, ray, &filter, &trace)) return nullptr;
     const uint32_t offer = filter.contact ? static_cast<uint32_t>(GetTickCount64()) : 0u;
     if (left) vr->m_LeftPistolPickupOfferTimeMs.store(offer, std::memory_order_release);
     else vr->m_GripPickupOfferTimeMs.store(offer, std::memory_order_release);
+    return filter.contact;
 }
 
-C_BaseEntity* Hooks::dClientFindUseEntity(void* ecx, void* edx, float radius, float dotLimit, float defaultDotLimit, void* traceResult, void* extra)
+C_BaseEntity* Hooks::dClientFindUseEntity(void* ecx, void* edx, float radius, float nearDistance, float dotLimit, void* traceResult, void* extra)
 {
     const auto publishGripContact = [&](C_BaseEntity* candidate)
     {
@@ -26868,11 +27080,15 @@ C_BaseEntity* Hooks::dClientFindUseEntity(void* ecx, void* edx, float radius, fl
                 controllerOrigin.x, controllerOrigin.y, controllerOrigin.z,
                 controllerAngles.x, controllerAngles.y, controllerAngles.z);
         }
+        const bool useLeft = m_VR->m_PistolUseLeft.load(std::memory_order_acquire);
+        const bool grip = (m_VR->m_WeaponGripInputState.load(std::memory_order_acquire) & 2u) != 0u || useLeft;
+        // A squeezing hand that touches an item outlines that item: the game's
+        // own search cannot ask "at the hand" (2.0.16, review 2.0.15 A1).
+        if (C_BaseEntity* const touched = grip
+                ? RefreshGripPickupContact(m_VR, m_Game, static_cast<C_BasePlayer*>(ecx), useLeft) : nullptr)
+            return publishGripContact(touched);
         ScopedClientUseControllerAimOverride useAim(ecx, controllerOrigin, controllerAngles);
-        const bool grip = (m_VR->m_WeaponGripInputState.load(std::memory_order_acquire) & 2u) != 0u ||
-            m_VR->m_PistolUseLeft.load(std::memory_order_acquire);
-        return publishGripContact(hkClientFindUseEntity.fOriginal(ecx, grip ? 0.24f * m_VR->m_VRScale : radius,
-            grip ? -1.0f : dotLimit, grip ? -1.0f : defaultDotLimit, traceResult, extra));
+        return publishGripContact(hkClientFindUseEntity.fOriginal(ecx, radius, nearDistance, dotLimit, traceResult, extra));
     }
 
     // No controller pose means no physical contact offer, even if Source's
@@ -26882,7 +27098,7 @@ C_BaseEntity* Hooks::dClientFindUseEntity(void* ecx, void* edx, float radius, fl
         m_VR->m_GripPickupOfferTimeMs.store(0u, std::memory_order_release);
         m_VR->m_LeftPistolPickupOfferTimeMs.store(0u, std::memory_order_release);
     }
-    return hkClientFindUseEntity.fOriginal(ecx, radius, dotLimit, defaultDotLimit, traceResult, extra);
+    return hkClientFindUseEntity.fOriginal(ecx, radius, nearDistance, dotLimit, traceResult, extra);
 }
 
 static void CapturePhysicalScopeLens(VR* vr, void* state, const std::string& modelName,

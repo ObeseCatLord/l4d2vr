@@ -120,6 +120,9 @@ namespace sim
         std::uintptr_t m_HolsterGrabItem = 0u;  // 2.0.15 (F17)
         bool m_HandContactPickupEnabled = true; // 2.0.15 (s15 #4)
         bool m_DrawRequestLeft = false;
+        bool m_DrawRequestPhysicalLeft = false;
+        std::uint32_t m_ItemOwnerPickupSerial = 0u;
+        std::uintptr_t m_ItemOwnerCarried[ih::OwnerHands::kSlots] = {};
         ih::OwnerHands m_ItemOwners;
         std::uint32_t m_ItemOwnerModSerial = 0u;
         bool m_ItemHandAdoptGrip = false, m_ItemHandAdoptHeld = false;
@@ -412,13 +415,19 @@ namespace sim
                         entry.slot + 1, static_cast<int>(ih::FreeDraw::kTimeoutMs), slot + 1);
                 }
             }
-            const std::uint32_t modSerial = m_BodyGripSelectionSerial + m_GripDrawSerial + m_GripTogglePickupSerial +
-                m_GripToggleAdoptSerial + m_ChestSlingTakeSerial;
+            const std::uint32_t modSerial = m_BodyGripSelectionSerial + m_GripDrawSerial + m_ChestSlingTakeSerial;
             if (modSerial != m_ItemOwnerModSerial)
             {
                 m_ItemOwnerModSerial = modSerial;
                 m_ItemOwners.ModSelected(nowMs);
             }
+            // 2.0.16 (C2): the pickup's item was not carried before the request.
+            if (m_GripTogglePickupSerial != m_ItemOwnerPickupSerial)
+            {
+                m_ItemOwnerPickupSerial = m_GripTogglePickupSerial;
+                m_ItemOwners.PickupRequested(m_ItemOwnerCarried, Game::kSlots, nowMs);
+            }
+            for (int i = 0; i < Game::kSlots; ++i) m_ItemOwnerCarried[i] = game.Weapon_GetSlot(i);
             if (!m_AmbidextrousItemHands || !game.alive || m_ItemHandCachedObserver)
             {
                 m_ItemOwners.Reset();
@@ -958,6 +967,7 @@ namespace sim
                             m_DrawRequestTag = game.Weapon_GetSlot(target);
                             m_DrawRequestAtMs = nowMs;
                             m_DrawRequestLeft = true;
+                            m_DrawRequestPhysicalLeft = IsGameplayHandLeftPhysical(true);
                         }
                         SelectInventorySlot(game, target, nowMs, true);
                         watchDraw(target, freeDraw ? m_FreeHandDraw.PhysicalLeft() : IsGameplayHandLeftPhysical(false));
@@ -977,6 +987,7 @@ namespace sim
                     m_DrawRequestTag = game.Weapon_GetSlot(grab.selectSlot);
                     m_DrawRequestAtMs = nowMs;
                     m_DrawRequestLeft = false;
+                    m_DrawRequestPhysicalLeft = IsGameplayHandLeftPhysical(false);
                     ++m_BodyGripSelectionSerial;
                     ++m_GripDrawSerial;
                     if (cfg.fix15) m_FreeHandDraw.Start(grab.selectSlot, ItemHandIsPhysicalLeft(), game.Weapon_GetSlot(grab.selectSlot), nowMs);
@@ -1140,6 +1151,7 @@ namespace sim
                     m_DrawRequestSlot + 1, static_cast<int>(wd::kDrawRefusedMs), clip, reserve, outOfAmmo ? ": out of ammo" : "");
                 m_ItemOwners.CancelModSelected();
                 const bool handsEmpty = activeTag == 0u || s.handsStowed;
+                bool substituted = false;
                 if (outOfAmmo && m_DrawRequestSlot == 0 && player && handsEmpty && !ClassicGameplayActive())
                 {
                     const std::uintptr_t secondary = game.Weapon_GetSlot(1);
@@ -1148,10 +1160,17 @@ namespace sim
                     {
                         Unsolicited(game);
                         game.ClientCmdUse(game.WeaponIdOf(secondary), now);
-                        Log("[VR][Watchdog] empty long gun refused: drew the secondary %s instead", cls);
+                        // 2.0.16 (C1): that hand's own draw.
+                        if (m_AmbidextrousItemHands) m_FreeHandDraw.Start(1, m_DrawRequestPhysicalLeft, secondary, now);
+                        m_DrawRequestSlot = 1;
+                        m_DrawRequestTag = secondary;
+                        m_DrawRequestAtMs = now;
+                        substituted = true;
+                        Log("[VR][Watchdog] empty long gun refused: drew the secondary %s instead (%s hand)", cls,
+                            m_DrawRequestPhysicalLeft ? "left" : "right");
                     }
                 }
-                m_DrawRequestSlot = -1;
+                if (!substituted) m_DrawRequestSlot = -1;
             }
             if (ClassicGameplayActive()) return;
             if ((r.recover & wd::kNoActiveWeapon) != 0u && player)

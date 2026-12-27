@@ -3732,7 +3732,15 @@ int Game::FindRecvPropOffset(const char* networkName, const char* propName) cons
 
     const int offset = FindRecvPropOffsetSafe(m_BaseClientDll, networkName, propName);
     if (offset >= 0)
+    {
         cache[key] = offset;
+        return offset;
+    }
+    // 2.0.16: a property this game version does not have is not searched
+    // through every receive table again on each call.
+    static std::unordered_map<std::string, int> misses;
+    if (++misses[key] >= 3)
+        cache[key] = -1;
 
     return offset;
 }

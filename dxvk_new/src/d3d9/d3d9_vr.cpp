@@ -9,6 +9,7 @@
 
 #include "L4D2VR/game.h"
 #include "L4D2VR/vr.h"
+#include "L4D2VR/vr_frame_perf.h"
 
 #include <cstring>
 #include <utility>
@@ -223,6 +224,25 @@ namespace dxvk {
 
       *ppDevice = m_device;
       m_device->AddRef();
+      return D3D_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetPerfTotals(l4d2vr_frame_perf::GpuTotals* pTotals) {
+      if (unlikely(pTotals == nullptr))
+        return E_POINTER;
+
+      const DxvkStatCounters counters = m_device->GetDXVKDevice()->getStatCounters();
+      pTotals->valid = true;
+      pTotals->gpuIdleUs = counters.getCtr(DxvkStatCounter::GpuIdleTicks);
+      pTotals->csIdleUs = counters.getCtr(DxvkStatCounter::CsIdleTicks);
+      pTotals->csSyncUs = counters.getCtr(DxvkStatCounter::CsSyncTicks);
+      pTotals->gpuSyncUs = counters.getCtr(DxvkStatCounter::GpuSyncTicks);
+      pTotals->draws = counters.getCtr(DxvkStatCounter::CmdDrawCalls);
+      pTotals->renderPasses = counters.getCtr(DxvkStatCounter::CmdRenderPassCount);
+      pTotals->barriers = counters.getCtr(DxvkStatCounter::CmdBarrierCount);
+      pTotals->submits = counters.getCtr(DxvkStatCounter::QueueSubmitCount);
+      pTotals->pipelines = counters.getCtr(DxvkStatCounter::PipeCountGraphics)
+        + counters.getCtr(DxvkStatCounter::PipeCountLibrary);
       return D3D_OK;
     }
 

@@ -1,6 +1,7 @@
 // 2.0.16 (review 2.0.15 A1, C3): what the empty hand's contact pickup takes.
 #include "../L4D2VR/vr_hand_pickup.h"
 #include <cstdio>
+#include <limits>
 
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #cond); ++g_failures; } } while (0)
@@ -25,13 +26,13 @@ int main()
 
     // The s15d field case: the kit 4 units from the hand is in reach whatever
     // the hand's distance from the body; 10 cm further along another item loses.
-    CHECK(kReachUnits > 10.0f && kReachUnits < 11.0f);
+    static_assert(kReachUnits > 10.0f && kReachUnits < 11.0f, "24 cm");
     Nearest<int, 4> n;
     CHECK(n.Count() == 0 && !n.HasClosest());
     n.Offer(1, 8.0f);
     n.Offer(2, 4.0f);
     n.Offer(3, 40.0f);
-    n.Offer(4, NAN);
+    n.Offer(4, std::numeric_limits<float>::quiet_NaN());
     n.Offer(5, -1.0f);
     CHECK(n.Count() == 2 && n[0].entity == 2 && n[1].entity == 1);
     CHECK(n.HasClosest() && n.ClosestDistance() == 4.0f);
@@ -52,7 +53,7 @@ int main()
     CHECK(SightLineClear(false, 1.0f, 30.0f));
     CHECK(SightLineClear(false, 0.9f, 30.0f));      // stopped 3 units short: the table under the item
     CHECK(!SightLineClear(false, 0.5f, 30.0f));
-    CHECK(!SightLineClear(true, 1.0f, 30.0f) && !SightLineClear(false, NAN, 30.0f));
+    CHECK(!SightLineClear(true, 1.0f, 30.0f) && !SightLineClear(false, std::numeric_limits<float>::quiet_NaN(), 30.0f));
     if (g_failures == 0)
         std::printf("vr_hand_pickup_tests: all passed\n");
     return g_failures == 0 ? 0 : 1;

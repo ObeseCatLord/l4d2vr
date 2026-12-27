@@ -64,6 +64,7 @@ namespace
         VR* vr,
         Game* game);
     void HooksWorldPoseBeginStereoFrame();
+    void HooksWorldPoseBeginDesktopFrame();
     // Defined in hooks_world_pose.inl: true only when this renderable's
     // SetupBones runs through the hooked weapon SetupBones detour.
     bool HooksHolsterItemBonesPlaceable(void* renderable);

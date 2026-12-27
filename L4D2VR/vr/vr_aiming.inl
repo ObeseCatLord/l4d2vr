@@ -1281,9 +1281,13 @@ namespace
                 return false;
             static const int s_groupOffset = m_Game->FindRecvPropOffset("DT_BaseEntity", "m_CollisionGroup");
             static const int s_ownerOffset = m_Game->FindRecvPropOffset("DT_BaseEntity", "m_hOwnerEntity");
-            const int group = s_groupOffset > 0 && s_groupOffset < 0x10000 ? ReadNetvar<int>(base, s_groupOffset) : 0;
-            const uint32_t owner = s_ownerOffset > 0 && s_ownerOffset < 0x10000
-                ? ReadNetvar<uint32_t>(base, s_ownerOffset) : 0xffffffffu;
+            const auto* const bytes = reinterpret_cast<const unsigned char*>(base);
+            int group = 0;
+            uint32_t owner = 0xffffffffu;
+            if (s_groupOffset > 0 && s_groupOffset < 0x10000 && !VR_TryReadI32(bytes, s_groupOffset, group))
+                group = 0;
+            if (s_ownerOffset > 0 && s_ownerOffset < 0x10000 && !VR_TryReadU32(bytes, s_ownerOffset, owner))
+                owner = 0xffffffffu;
             if (owner != 0xffffffffu && static_cast<int>(owner & 0xfffu) == m_PlayerIndex)
                 return false;
             return l4d2vr_pavlov_feel::ClassIsWall(m_Game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(base)), group);

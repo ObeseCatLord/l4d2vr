@@ -286,6 +286,27 @@ int main()
         assert(Dispatch(*plugin, &edicts[1], { "l4d2vr_voice_up", text }) == PLUGIN_STOP);
         assert(engine.sent.size() == 1u && engine.sent[0].entity == &edicts[2]);
         assert(g_FakePlayerInfo.calls >= 3);
+
+        // 2.0.16: sv_alltalk 1 reaches the relay: player 3 on the other team
+        // hears player 1 too. (Laid out like the server's ConVar: the parent
+        // at +0x1C, its name at +0x0C and int value at +0x30.)
+        static std::uint32_t conVar[18] = {};
+        static const char conVarName[] = "sv_alltalk";
+        assert(ReadServerConVarInt(0u, "sv_alltalk") == -1);
+        assert(ReadServerConVarInt(reinterpret_cast<std::uintptr_t>(conVar), "sv_alltalk") == -1);   // not constructed
+        conVar[0x1C / 4] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(conVar));
+        conVar[0x0C / 4] = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(conVarName));
+        conVar[0x30 / 4] = 1u;
+        assert(ReadServerConVarInt(reinterpret_cast<std::uintptr_t>(conVar), "sv_gravity") == -1);
+        assert(ReadServerConVarInt(reinterpret_cast<std::uintptr_t>(conVar), "sv_alltalk") == 1);
+        g_N.allTalkConVar = reinterpret_cast<std::uintptr_t>(conVar);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        frame.sequence = 3;
+        assert(l4d2vr_voice::EncodeFrameText(frame, text, sizeof(text)));
+        engine.sent.clear();
+        assert(Dispatch(*plugin, &edicts[1], { "l4d2vr_voice_up", text }) == PLUGIN_STOP);
+        assert(engine.sent.size() == 2u);
+        g_N.allTalkConVar = 0u;
         for (int r = 1; r <= 3; ++r) for (int t = 1; t <= 3; ++t) g_FakeVoice.deaf[r][t] = false;
         g_FakePlayerInfo.players[3].team = 2;
         for (int i = 1; i <= 3; ++i) edicts[static_cast<std::size_t>(i)].m_pUnk = nullptr;

@@ -580,6 +580,7 @@ namespace
         FnChangeAccessor changeAccessor = nullptr;
         FnSharedRandomFloat sharedRandomFloat = nullptr; // Pavlov shotgun pellets
         std::uintptr_t gpGlobalsVar = 0u;
+        std::uintptr_t allTalkConVar = 0u;
         std::uintptr_t serverClassHeadVar = 0u;
         int weaponIdSlot = -1;
         int maxClip1Slot = -1;
@@ -687,6 +688,18 @@ namespace
     }
 
     bool IsValidPlayerIndex(int index) { return index >= 1 && index <= kMaxPlayerSlots && index <= g_ClientMax; }
+
+    // A ConVar object of server_srv.so: m_pParent at +0x1C holds the value
+    // (m_nValue at +0x30); m_pszName at +0x0C must be the expected name.
+    int ReadServerConVarInt(std::uintptr_t conVar, const char* name)
+    {
+        if (!conVar) return -1;
+        const auto parent = *reinterpret_cast<const std::uintptr_t*>(conVar + 0x1Cu);
+        if (!parent) return -1;   // not constructed yet
+        const char* const parentName = *reinterpret_cast<const char* const*>(parent + 0x0Cu);
+        if (!parentName || std::strcmp(parentName, name) != 0) return -1;
+        return *reinterpret_cast<const int*>(parent + 0x30u);
+    }
 
     edict_t* EdictBase()
     {
@@ -946,6 +959,9 @@ namespace
         int VoicePendingReliableBytes(int index) const override { return voice_net::PendingBytes(index, true); }
         int VoicePendingUnreliableBytes(int index) const override { return voice_net::PendingBytes(index, false); }
         int VoiceTeam(int index) const override { return voice_net::Team(index); }
+        // 2.0.16: the server library's own ConVar, read the way the game's
+        // CVoiceGameMgr::UpdateMasks does. -1 (unknown) as before without it.
+        int VoiceAllTalk() const override { return ReadServerConVarInt(g_N.allTalkConVar, "sv_alltalk"); }
     };
 
     Host g_Host;
@@ -1967,6 +1983,7 @@ namespace
         g_N.infiniteAmmo = As<FnInfinite>(Address(results, "CanCarryInfiniteAmmo"));
         g_N.changeAccessor = As<FnChangeAccessor>(Address(results, "GetChangeAccessor"));
         g_N.gpGlobalsVar = Address(results, "gpGlobals");
+        g_N.allTalkConVar = Address(results, "sv_alltalk");
         g_N.serverClassHeadVar = Address(results, "g_pServerClassHead");
         if (const auto* r = l4d2vr_linux::FindResult(results, "GetWeaponID(slot)"); r && r->ok) g_N.weaponIdSlot = r->slots[0].index;
         if (const auto* r = l4d2vr_linux::FindResult(results, "GetMaxClip1(slot)"); r && r->ok) g_N.maxClip1Slot = r->slots[0].index;

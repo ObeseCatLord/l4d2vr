@@ -128,6 +128,8 @@ namespace l4d2vr_linux
             { "GetChangeAccessor", "_ZN10CBaseEdict17GetChangeAccessorEv", Strategy::Call, nullptr,
               "55 89 E5 83 EC 18 A1 ?? ?? ?? ?? 8B 4D 08 8B 10 89 04 24 89 4C 24 04 FF 92", kGroupAmmo | kGroupDeploy },
             { "gpGlobals", "gpGlobals", Strategy::Data, nullptr, nullptr, kGroupDeploy },
+            // Optional (no group): the voice relay follows sv_alltalk (2.0.16).
+            { "sv_alltalk", "sv_alltalk", Strategy::Data, nullptr, nullptr, 0u },
             { "g_pServerClassHead", "g_pServerClassHead", Strategy::Data, nullptr, nullptr, kGroupAmmo | kGroupDeploy | kGroupStatus },
         };
         return targets;

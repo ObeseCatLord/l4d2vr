@@ -550,8 +550,7 @@ float4 main(float2 uv : TEXCOORD0) : COLOR0
 		D3DVIEWPORT9 oldViewport{};
 		const bool haveOldViewport = SUCCEEDED(device->GetViewport(&oldViewport));
 		IDirect3DStateBlock9* stateBlock = nullptr;
-		if (SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &stateBlock)) && stateBlock)
-			stateBlock->Capture();
+		device->CreateStateBlock(D3DSBT_ALL, &stateBlock);   // captures the state itself (R4)
 
 		D3DVIEWPORT9 viewport{};
 		viewport.Width = destinationDesc.Width;
@@ -5157,7 +5156,8 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 			}
 			else
 			{
-				frontYaw = m_VR->m_RotationOffset;
+				frontYaw = (queueMode == 0) ? m_VR->m_RotationOffset
+					: m_VR->m_RenderRotationOffset.load(std::memory_order_acquire);
 				frontYaw -= 360.0f * std::floor((frontYaw + 180.0f) / 360.0f);
 			}
 
@@ -5189,8 +5189,22 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 		Vector basisFwd, basisRight, basisUp;
 		QAngle::AngleVectors(cameraBasisAng, &basisFwd, &basisRight, &basisUp);
 
-		const float ipd = (m_VR->m_Ipd * m_VR->m_IpdScale * m_VR->m_VRScale);
-		const float eyeZ = (m_VR->m_EyeZ * m_VR->m_VRScale);
+		// Queued: the published render parameters and the snapshot's head, not
+		// members the game thread is writing (2.0.16, render review R5).
+		const bool queuedView = queueMode != 0;
+		const float viewScale = queuedView ? m_VR->m_RenderVRScale.load(std::memory_order_relaxed) : m_VR->m_VRScale;
+		const float ipd = viewScale * (queuedView
+			? m_VR->m_RenderIpd.load(std::memory_order_relaxed) * m_VR->m_RenderIpdScale.load(std::memory_order_relaxed)
+			: m_VR->m_Ipd * m_VR->m_IpdScale);
+		const float eyeZ = viewScale * (queuedView
+			? m_VR->m_RenderEyeZ.load(std::memory_order_relaxed) : m_VR->m_EyeZ);
+		Vector hmdCenter = m_VR->m_HmdPosAbs;
+		if (queuedView)
+		{
+			Vector headForward;
+			QAngle::AngleVectors(QAngle(viewAngles.x, viewAngles.y, viewAngles.z), &headForward, nullptr, nullptr);
+			hmdCenter = (m_VR->GetViewOriginLeft() + m_VR->GetViewOriginRight()) * 0.5f + headForward * eyeZ;
+		}
 
 		// Treat camera origin as "head center", apply SteamVR eye-to-head offsets.
 		// If we're forcing third-person (state) while the engine is in first-person, use HMD position to synthesize a stable 3p camera.
@@ -5212,14 +5226,14 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 		else if (stateWantsThirdPerson)
 		{
 			// Dead/observer camera must follow engine view, not HMD position.
-			baseCenter = stateIsDeadOrObserver ? engineCamOrigin : m_VR->m_HmdPosAbs;
+			baseCenter = stateIsDeadOrObserver ? engineCamOrigin : hmdCenter;
 			baseCenterUsesTrackedAnchor = !stateIsDeadOrObserver;
 		}
 		else
 		{
 			baseCenter = (engineThirdPersonNow || customWalkThirdPersonNow)
 				? engineCamOrigin
-				: m_VR->m_HmdPosAbs;
+				: hmdCenter;
 			baseCenterUsesTrackedAnchor =
 				!engineThirdPersonNow && !customWalkThirdPersonNow;
 		}
@@ -5823,7 +5837,7 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 	const bool physicalScopeReady = !physicalScopeMode || m_VR->ReadPhysicalScopeRender(physicalScope);
 	const float scopeZNear = m_VR->m_ScopeZNear;
 	if (physicalScopeReady && l4d2vr_optics::ValidClipPlanes(scopeZNear, setup.zFar) &&
-		m_VR->m_CreatedVRTextures.load(std::memory_order_acquire) && m_VR->ShouldRenderScope() && m_VR->m_ScopeTexture && m_VR->ShouldUpdateScopeRTT())
+		m_VR->m_CreatedVRTextures.load(std::memory_order_acquire) && m_VR->ShouldRenderScope() && m_VR->m_ScopeTexture)
 	{
 		CViewSetup scopeView = setup;
 		scopeView.x = 0;
@@ -5861,7 +5875,9 @@ void __fastcall Hooks::dRenderView(void* ecx, void* edx, CViewSetup& setup, CVie
 			scopeAngles, scopeView, hudScope, HooksNekoPostPass::Scope,
 			physicalScopeMode ? &physicalScope : nullptr);
 		m_VR->m_ScopeRenderingPass = false;
-		scopeLensPostProcessPending = true;
+		// 2.0.16 (render review S1): the physical lens is drawn from this picture
+		// itself; only the flat overlay uses the processed copy.
+		scopeLensPostProcessPending = !physicalScopeMode;
 	}
 
 	if (scopeLensPostProcessPending)

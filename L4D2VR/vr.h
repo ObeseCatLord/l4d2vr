@@ -1519,13 +1519,15 @@ public:
         return l4d2vr_gameplay_mode::ClassicLike(GameplayModeEffective());
     }
     l4d2vr_gameplay_mode::WirePolicy GameplayWirePolicy() const;
+    bool GameplayModePending() const
+    { return GameplayModeEffective() == l4d2vr_gameplay_mode::Effective::PendingClassic; }
     // UpdateTracking: resolve the mode, log and announce changes, reset the
     // physical state when classic starts.
     void UpdateGameplayMode(bool inGame);
     // Classic: the physical options read as off (the parsed values are kept and
     // come back with Physical). Re-applied after every config parse.
     void ApplyGameplayModeOverrides(bool classic);
-    void ResetPhysicalStateForClassic();
+    void ResetPhysicalStateForClassic(bool settled);
     bool GetGameplayModeNotice(std::string& text) const;
     // 2.0.15: a short in-headset notice on the same panel (e.g. a gun out of ammo).
     void ShowHudNotice(const std::string& text, uint64_t durationMs = kGameplayModeNoticeMs);
@@ -1927,6 +1929,8 @@ public:
     int StowedSlot() const { return ChestSlingActive() ? m_StowedSlot.load(std::memory_order_acquire) : -1; }
     // Puts the active weapon (slot 0..4) away into its holster: hands empty.
     void StowActiveWeapon(uintptr_t weaponTag, int slot, const char* why);
+    // The name of an item in all ownership state (l4d2vr_item_hand::ItemTagFrom); 0 = none.
+    static uintptr_t ItemTag(const void* weapon);
     bool BuildChestSlingPose(const l4d2vr_holster::BodyFrame& frame, l4d2vr_holster::ItemPose& pose,
         Vector* handle = nullptr, Vector* foregrip = nullptr) const;
     bool GetChestSlingPoint(Vector& handle, Vector& foregrip) const;
@@ -2087,7 +2091,6 @@ public:
 	std::chrono::steady_clock::time_point m_LastThrowArcDrawTime{};
 	std::chrono::steady_clock::time_point m_LastPostMirrorAimLineDrawTime{};
 	std::chrono::steady_clock::time_point m_LastPostMirrorThrowArcDrawTime{};
-	std::array<std::chrono::steady_clock::time_point, 2> m_LastD3DAimLineOverlayUpdateTime{};
 	mutable std::unordered_map<int, std::chrono::steady_clock::time_point> m_LastSpecialInfectedOverlayTime{};
 	mutable std::unordered_map<int, std::chrono::steady_clock::time_point> m_LastSpecialInfectedTraceTime{};
 	mutable std::unordered_map<int, bool> m_LastSpecialInfectedTraceResult{};
@@ -2500,6 +2503,8 @@ public:
 	l4d2vr_item_hand::DrawWatch m_ItemHandDrawWatch; // 2.0.11: undo a free-hand draw that never drew
 	l4d2vr_item_hand::FreeDraw m_FreeHandDraw;      // 2.0.15: the free hand's draw; the hands change when it lands
 	bool m_ItemHandCachedObserver = true;            // 2.0.15: last ProcessInput's view (UpdateItemHandFollowsGame)
+    l4d2vr_item_hand::LevelTransition m_ItemHandTransition{};   // 2.0.16 (C8)
+    bool m_ItemHandStartOver = false;
 	bool m_ItemHandCachedAkimbo = false;
 	l4d2vr_item_hand::OwnerHands m_ItemOwners;      // 2.0.12: the hand each item returns to after a game-side switch
 	// Audit s15: log-only ownership invariants ([VR][Invariant], vr_invariants.h).
@@ -5125,7 +5130,6 @@ public:
 	int   m_ScopeRTTSize = 512;               // square RTT size in pixels (used for the next map's texture)
 	int   m_ScopeRTTActualSize = 0;           // what m_ScopeTexture really is (set where it is created)
 	int   ScopeTexturePixels() const { return m_ScopeRTTActualSize > 0 ? m_ScopeRTTActualSize : m_ScopeRTTSize; }
-	std::chrono::steady_clock::time_point m_LastScopeRTTRenderTime{};
 	float m_ScopeFov = 20.0f;                  // active per-weapon FOV; smaller = more zoom
 	float m_ScopeFovMin = 3.0f;                // lower clamp for per-weapon magnification adjustment
 	float m_ScopeFovMax = 20.0f;               // upper clamp for per-weapon magnification adjustment
@@ -5244,7 +5248,6 @@ public:
 			&& (m_ScopeWeaponIsFirearm || forceScopeForThirdPersonFrontView)
 			&& (m_ScopeOverlayAlwaysVisible || IsScopeActive() || forceScopeForThirdPersonFrontView);
 	}
-	bool   ShouldUpdateScopeRTT();
 	bool   ApplyScopeLensPostProcess();
 	void   ToggleScope();
 	void   ToggleMouseModeScope();

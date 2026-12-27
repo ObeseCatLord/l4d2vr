@@ -4770,30 +4770,6 @@ bool VR::QueuePhysicalScopeImage(IMatRenderContext* context, const PhysicalScope
     return true;
 }
 
-bool VR::ShouldUpdateScopeRTT()
-{
-    if (IsPhysicalScopeMode())
-    {
-        PhysicalScopeRenderSnapshot snapshot{};
-        if (ReadPhysicalScopeRender(snapshot) &&
-            !l4d2vr_optics::ImageMatches(ReadPhysicalScopeImage(), snapshot.weapon, snapshot.magnification,
-                m_SourceRenderQueueMarkerEpoch.load(std::memory_order_acquire), GetTickCount64()))
-        {
-            // A new gun or zoom needs its own image, even if normal pacing would
-            // retain the previous frame. There is still one RTT pass per frame.
-            m_LastScopeRTTRenderTime = std::chrono::steady_clock::now();
-            return true;
-        }
-    }
-    // Keep the scope RTT pacing aligned with the HMD refresh rate.
-    // This avoids exposing another manual config knob while still preventing multiple scope updates per HMD frame.
-    float effectiveMaxHz = GetHmdDisplayFrequencyHz();
-    if (!std::isfinite(effectiveMaxHz) || effectiveMaxHz <= 1.0f)
-        effectiveMaxHz = 90.0f;
-    effectiveMaxHz = std::clamp(effectiveMaxHz, 1.0f, 240.0f);
-
-    return !ShouldThrottle(m_LastScopeRTTRenderTime, effectiveMaxHz);
-}
 void VR::RepositionOverlays()
 {
     vr::TrackedDevicePose_t hmdPose = m_Poses[vr::k_unTrackedDeviceIndex_Hmd];

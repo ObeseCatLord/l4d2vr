@@ -63,7 +63,7 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
         const int activeSlot = SelfTestActiveSlot(player);
         if (active && activeSlot >= 0 && StowedSlot() != activeSlot)
         {
-            StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+            StowActiveWeapon(ItemTag(active), activeSlot, "self-test setup: the hand is empty before a draw");
             m_GripToggle.Adopt(false, false);
         }
     };
@@ -79,7 +79,7 @@ bool VR::RunChestSlingSelfTestStep(const std::string& step, float t, C_BasePlaye
         if (at(0, 0.0f))
         {
             C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
-            StowActiveWeapon(reinterpret_cast<uintptr_t>(active), slot, "self-test stow");
+            StowActiveWeapon(ItemTag(active), slot, "self-test stow");
         }
         if (t < 0.5f)
             return false;

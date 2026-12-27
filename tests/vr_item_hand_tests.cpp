@@ -280,8 +280,45 @@ static void TestPressRefusal()
         CHECK(PressRefusalName(static_cast<PressRefusal>(r))[0] != '?');
 }
 
+// 2.0.16 (review 2.0.15 C6): the entity handle names an item, not its address.
+static void TestItemTag()
+{
+    CHECK(ItemTagFrom(0u, 0x123456u) == 0u);
+    CHECK(ItemTagFrom(0x5000u, 0x123456u) == 0x123456u);
+    CHECK(ItemTagFrom(0x5000u, 0u) == 0x5000u && ItemTagFrom(0x5000u, 0xffffffffu) == 0x5000u);
+    // New pills at the used-up pills' address: another item, no owner yet.
+    const std::uintptr_t rifle = ItemTagFrom(0x4000u, 0x01007u);
+    const std::uintptr_t used = ItemTagFrom(0x5000u, 0x01010u), fresh = ItemTagFrom(0x5000u, 0x02010u);
+    OwnerHands owners;
+    owners.Reset();
+    owners.Update(rifle, 0, false, false, false, false, false, 1000u);
+    owners.Note(4, true, used);
+    CHECK(owners.Update(used, 4, false, false, false, false, false, 5000u).physicalLeft);
+    owners.Update(rifle, 0, true, false, false, false, false, 9000u);
+    CHECK(!owners.Update(fresh, 4, false, false, false, false, false, 13000u).physicalLeft);
+}
+
+// 2.0.16 (review 2.0.15 C8): a level change keeps the hands, a new life does not.
+static void TestLevelTransition()
+{
+    LevelTransition t;
+    CHECK(!t.Update(true, false, 1000u));                                  // playing
+    CHECK(!t.Update(false, true, 2000u) && !t.Update(false, true, 60000u)); // loading the next map
+    CHECK(!t.Update(true, true, 61000u) && !t.Update(true, true, 70000u));  // not placed yet
+    CHECK(!t.Update(true, false, 71000u));                                 // in the new map
+    CHECK(t.Update(true, true, 80000u));                                   // died there: a new life
+    CHECK(!t.Update(true, false, 90000u));
+    CHECK(!t.Update(false, true, 100000u));
+    CHECK(!t.Update(true, true, 110000u));
+    CHECK(t.Update(true, true, 110000u + LevelTransition::kArriveMs));     // spectating in the new map
+    LevelTransition menu;
+    CHECK(!menu.Update(false, true, 1000u) && menu.Update(false, true, 1000u + LevelTransition::kNoPlayerMs));
+}
+
 int main()
 {
+    TestItemTag();
+    TestLevelTransition();
     TestDrawWatch();
     TestFreeDrawLandsBeforeHandsChange();
     TestPressRefusal();

@@ -119,6 +119,8 @@ namespace sim
         ih::Switch m_ItemHandSwitch;
         ih::DrawWatch m_ItemHandDrawWatch;
         ih::FreeDraw m_FreeHandDraw;            // 2.0.15 only
+        ih::LevelTransition m_ItemHandTransition{};   // 2.0.16
+        bool m_ItemHandStartOver = false;
         bool m_ItemHandCachedObserver = true, m_ItemHandCachedAkimbo = false;   // 2.0.15
         std::uintptr_t m_HolsterGrabItem = 0u;  // 2.0.15 (F17)
         bool m_HandContactPickupEnabled = true; // 2.0.15 (s15 #4)
@@ -322,7 +324,7 @@ namespace sim
             bool& gripJustPressed, std::uint32_t& weaponGripInputState, std::uint64_t nowMs)
         {
             const bool localPlayer = game.alive;
-            if (m_ItemHandSwapped && !m_ItemHandSwitch.Pending() && (!m_AmbidextrousItemHands || !localPlayer))
+            if (m_ItemHandSwapped && !m_ItemHandSwitch.Pending() && (!m_AmbidextrousItemHands || (cfg.fix15 ? m_ItemHandStartOver : !localPlayer)))
                 RequestItemHand(m_LeftHanded, ih::Reason::Reset);
             if (m_ItemHandForceGripUpFrame)
             {
@@ -386,6 +388,8 @@ namespace sim
         // 2.0.15 vr_item_hand.inl VR::UpdateItemHandFollowsGame (before UpdateTracking).
         void UpdateItemHandFollowsGame(const Game& game, std::uint64_t nowMs)
         {
+            // 2.0.16 (C8): the model stays on one map: a dead player is an observer.
+            m_ItemHandStartOver = m_ItemHandTransition.Update(true, !game.alive || m_ItemHandCachedObserver, nowMs);
             const std::uintptr_t activeTag = game.GetActiveWeapon();
             const int slot = game.SlotOfTag(activeTag);
             const bool inControl = game.alive && !m_ItemHandCachedObserver && !game.Down() && !game.pinned;

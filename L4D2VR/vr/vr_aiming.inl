@@ -1323,7 +1323,7 @@ void VR::UpdateMuzzleWallBlock(C_BasePlayer* localPlayer)
     // ChestSlingActive) is not in the hand: no trace, no block, no pulse
     // (2.0.15, audit s15 F9: the old placeholder flag alone missed it).
     const bool stowed = weapon && ChestSlingActive() &&
-        m_ChestSlungWeapon.load(std::memory_order_acquire) == reinterpret_cast<uintptr_t>(weapon);
+        m_ChestSlungWeapon.load(std::memory_order_acquire) == ItemTag(weapon);
     if (reachMeters <= 0.0f || stowed || m_ManualInventoryEmptyHandsActive.load(std::memory_order_acquire) ||
         GetMountedGunUseEntity(localPlayer) != nullptr)
         return clear();
@@ -4105,10 +4105,8 @@ void VR::UpdateD3DAimLineOverlayForView(C_BasePlayer* localPlayer, const CViewSe
         return;
     }
 
-    m_AimLineMaxHz = GetHmdDisplayFrequencyHz();
-    if (ShouldThrottle(m_LastD3DAimLineOverlayUpdateTime[eyeIndex], m_AimLineMaxHz))
-        return;
-
+    // Every rendered eye: the state is in this view's pixels, so a skipped
+    // update would draw the last frame's (2.0.16, render review R3).
     if (queued)
     {
         // dRenderView runs on Source's material/render thread in mat_queue_mode!=0.

@@ -9342,7 +9342,7 @@ bool VR::UpdateMagazineInteraction(
             l4d2vr_reload_rules::PouchInput pouch{};
             pouch.pressed = true;
             pouch.gunInOtherHand = !m_ManualInventoryEmptyHandsActive.load(std::memory_order_acquire) &&
-                !ChestSlingHolds(reinterpret_cast<uintptr_t>(activeWeapon));
+                !ChestSlingHolds(ItemTag(activeWeapon));
             pouch.shellMode = m_MagazineInteractionShotgunShellMode;
             pouch.clip = activeClip;
             pouch.maxClip = maxClip;
@@ -9770,9 +9770,10 @@ bool VR::UpdateMagazineInteraction(
             const float input = l4d2vr_reload_tuning::HandleInput(activeWeaponIdInt,
                 m_MagazineInteractionBoltPullDistance / scale);
             float tickAmplitude = 0.0f;
+            int ticks = 0;
             if (handleHaptic.enabled &&
-                m_HandleTravelTicker.Update(input, handleHaptic.minAmp, handleHaptic.maxAmp, tickAmplitude))
-                triggerMagazineInteractionHaptic(l4d2vr_pavlov_feel::kHandlePulseSeconds, 0.0f, tickAmplitude, 2);
+                m_HandleTravelTicker.Update(input, handleHaptic.minAmp, handleHaptic.maxAmp, tickAmplitude, &ticks))
+                triggerMagazineInteractionHaptic(l4d2vr_pavlov_feel::HandlePulseSeconds(ticks, m_LastFrameDuration), 0.0f, tickAmplitude, 2);
             const l4d2vr_pavlov_feel::HandleSoundEvents handleSounds = m_HandleSoundTracker.Update(input,
                 l4d2vr_reload_tuning::HandleInput(activeWeaponIdInt, requiredPull / scale));
             if (handleSounds.grab)
@@ -11992,7 +11993,7 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     s.useAction = (gateBits & 32u) != 0u || m_RenderTpSelfMedkit.load(std::memory_order_relaxed) != 0u ||
         m_RenderBeingRevived.load(std::memory_order_relaxed) != 0u || m_RenderRevivingOther.load(std::memory_order_relaxed) != 0u;
     C_WeaponCSBase* active = player ? reinterpret_cast<C_WeaponCSBase*>(player->GetActiveWeapon()) : nullptr;
-    const uintptr_t activeTag = reinterpret_cast<uintptr_t>(active);
+    const uintptr_t activeTag = ItemTag(active);
     s.hasActiveWeapon = active != nullptr;
     s.handsStowed = m_ManualInventoryEmptyHandsActive.load(std::memory_order_acquire) ||
         (activeTag != 0u && ChestSlingHolds(activeTag));
@@ -12011,7 +12012,7 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     // 2.0.15: a draw whose item is gone from its slot (replaced by a pickup,
     // used up) can never land: forget it, it is no refusal.
     if (m_DrawRequestSlot >= 0 && player && m_DrawRequestSlot < 5 &&
-        reinterpret_cast<uintptr_t>(player->Weapon_GetSlot(m_DrawRequestSlot)) != m_DrawRequestTag)
+        ItemTag(player->Weapon_GetSlot(m_DrawRequestSlot)) != m_DrawRequestTag)
         m_DrawRequestSlot = -1;
     s.drawPending = m_DrawRequestSlot >= 0 && m_DrawRequestAtMs != 0u;
     s.msSinceDrawRequest = s.drawPending && now >= m_DrawRequestAtMs ? now - m_DrawRequestAtMs : 0u;
@@ -12029,7 +12030,7 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
     // cleared whenever the active item is not a held primary).
     const bool heldPrimary = player && active && s.alive && !s.incapacitated && !s.ledge && !s.controlledBySI &&
         !s.mounted && !s.useAction && !s.handsStowed && !ClassicGameplayActive() &&
-        reinterpret_cast<uintptr_t>(player->Weapon_GetSlot(0)) == activeTag;
+        ItemTag(player->Weapon_GetSlot(0)) == activeTag;
     if (!heldPrimary)
         m_EmptyPrimarySinceMs = 0u;
     if (heldPrimary)
@@ -12113,14 +12114,14 @@ void VR::UpdateControlWatchdog(C_BasePlayer* player, uint32_t gateBits)
         {
             C_WeaponCSBase* const secondary = static_cast<C_WeaponCSBase*>(player->Weapon_GetSlot(1));
             const char* const cls = weaponClass(secondary);
-            if (cls && reinterpret_cast<uintptr_t>(secondary) != activeTag)
+            if (cls && ItemTag(secondary) != activeTag)
             {
                 char command[64];
                 std::snprintf(command, sizeof(command), "use %s", cls);
                 m_Game->ClientCmd_Unrestricted(command);
                 // 2.0.16 (review 2.0.15 C1): it is that hand's draw: it lands in
                 // the hand that squeezed, not in the pistol's remembered hand.
-                const uintptr_t secondaryTag = reinterpret_cast<uintptr_t>(secondary);
+                const uintptr_t secondaryTag = ItemTag(secondary);
                 if (m_AmbidextrousItemHands)
                     m_FreeHandDraw.Start(1, squeezedPhysicalLeft, secondaryTag, now);
                 NoteHolsterDrawRequest(1, secondaryTag, squeezedLeft);

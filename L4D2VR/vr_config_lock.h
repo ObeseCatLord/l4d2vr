@@ -15,10 +15,16 @@
 // - A parse requested from inside a read (self-test step, overlay code
 //   running in a frame) cannot take the write lock on that thread: the caller
 //   gets false and hands the parse to the watcher thread.
-// The reader blocks only while a parse is actually running (a few ms).
+// The reader blocks only while a parse is actually running (a few ms), with
+// one bounded exception (2.0.16, review 2.0.15 C9): in multicore rendering the
+// game and render threads can overlap their reads for good. A writer that has
+// waited 100 ms asks for a gap, and a new outermost reader then waits for it a
+// few ms (50 at most, once per 250 ms and thread). Bounded, so a reader that
+// another reader waits for still gets in.
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <shared_mutex>
 #include <thread>
@@ -36,6 +42,7 @@ namespace l4d2vr_config_lock
                 // The writing thread already has exclusive access.
                 if (Depth()++ == 0 && WriteDepth() == 0)
                 {
+                    m_Lock.GiveWaitingWriterAGap();
                     m_Lock.m_Mutex.lock_shared();
                     m_Owns = true;
                 }
@@ -66,12 +73,24 @@ namespace l4d2vr_config_lock
                 if (Depth() != 0 || WriteDepth() != 0)
                     return;   // the caller reads (cannot upgrade) or already writes
                 const auto deadline = std::chrono::steady_clock::now() + (timeout.count() > 0 ? timeout : std::chrono::milliseconds(0));
+                const std::int64_t startMs = NowMs();
+                bool asked = false;
                 while (!m_Lock.m_Mutex.try_lock())
                 {
                     if (timeout.count() >= 0 && std::chrono::steady_clock::now() >= deadline)
+                    {
+                        if (asked) m_Lock.m_WritersWaiting.fetch_sub(1, std::memory_order_acq_rel);
                         return;
+                    }
+                    if (!asked && NowMs() - startMs >= kWriterPatienceMs)
+                    {
+                        asked = true;
+                        m_Lock.m_WaitingSinceMs.store(startMs, std::memory_order_release);
+                        m_Lock.m_WritersWaiting.fetch_add(1, std::memory_order_acq_rel);
+                    }
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
+                if (asked) m_Lock.m_WritersWaiting.fetch_sub(1, std::memory_order_acq_rel);
                 m_Owns = true;
                 ++WriteDepth();
             }
@@ -112,7 +131,33 @@ namespace l4d2vr_config_lock
         // True on a thread inside a ReadScope (a parse must be deferred).
         static bool CurrentThreadReads() { return Depth() != 0; }
 
+        static constexpr std::int64_t kWriterPatienceMs = 100;
+        static constexpr std::int64_t kGapRetryMs = 250;
+        // How long a new reader waits for a writer that has waited this long.
+        static constexpr std::int64_t GapMs(std::int64_t writerWaitedMs)
+        {
+            return writerWaitedMs < kWriterPatienceMs ? 0 : writerWaitedMs / 20 < 50 ? writerWaitedMs / 20 : 50;
+        }
+
     private:
+        static std::int64_t NowMs()
+        {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+        void GiveWaitingWriterAGap()
+        {
+            if (m_WritersWaiting.load(std::memory_order_acquire) == 0)
+                return;
+            thread_local std::int64_t lastGapMs = 0;
+            const std::int64_t start = NowMs();
+            if (lastGapMs != 0 && start - lastGapMs < kGapRetryMs)
+                return;
+            const std::int64_t gap = GapMs(start - m_WaitingSinceMs.load(std::memory_order_acquire));
+            while (m_WritersWaiting.load(std::memory_order_acquire) != 0 && NowMs() - start < gap)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            lastGapMs = NowMs();
+        }
         static int& Depth()
         {
             thread_local int depth = 0;
@@ -125,5 +170,7 @@ namespace l4d2vr_config_lock
         }
 
         std::shared_mutex m_Mutex;
+        std::atomic<int> m_WritersWaiting{ 0 };
+        std::atomic<std::int64_t> m_WaitingSinceMs{ 0 };
     };
 }

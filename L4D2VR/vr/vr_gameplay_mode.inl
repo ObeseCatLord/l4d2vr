@@ -87,7 +87,9 @@ l4d2vr_gameplay_mode::WirePolicy VR::GameplayWirePolicy() const
 {
     const bool poseCapable = m_Game && m_Game->m_VRPoseServerCapable.load(std::memory_order_acquire);
     const auto effective = m_IsVREnabled ? GameplayModeEffective() : l4d2vr_gameplay_mode::Effective::Vanilla;
-    return l4d2vr_gameplay_mode::PolicyFor(effective, m_ServerFeatureMask.load(std::memory_order_acquire), poseCapable);
+    const bool serverSpeaks = Hooks::s_ServerUnderstandsVR.load(std::memory_order_acquire) ||
+        m_ListenHostActive.load(std::memory_order_acquire);
+    return l4d2vr_gameplay_mode::PolicyFor(effective, m_ServerFeatureMask.load(std::memory_order_acquire), poseCapable, serverSpeaks);
 }
 
 void VR::ApplyGameplayModeOverrides(bool classic)
@@ -116,7 +118,7 @@ void VR::ApplyGameplayModeOverrides(bool classic)
 // Everything the physical mechanics may hold when classic starts, so nothing
 // stays stuck: reloads, held and stowed items, grips, the sling, holster
 // draws, dual pistols, melee motion, object pull, throws, mod-held buttons.
-void VR::ResetPhysicalStateForClassic()
+void VR::ResetPhysicalStateForClassic(bool settled)
 {
     CancelMagazineInteractionManual();
     ResetMagazineInteractionSession();
@@ -149,8 +151,10 @@ void VR::ResetPhysicalStateForClassic()
     m_LeftHolsterRequestSlot = -1;
     m_FreeHandDraw.Cancel();
     // The held item goes back to the dominant hand (a holster draw is the only
-    // other way an item changes hands, and classic has none).
-    if (ItemHandIsPhysicalLeft() != m_LeftHanded)
+    // other way an item changes hands, and classic has none). While the new
+    // map's server has not answered yet it stays; settling in classic moves it
+    // (CommitItemHandSwitch).
+    if (settled && ItemHandIsPhysicalLeft() != m_LeftHanded)
         RequestItemHand(m_LeftHanded, l4d2vr_item_hand::Reason::Reset);
     // Hand throws, pill gives, consumable holds.
     m_PillGiveImpulsePending.store(false, std::memory_order_release);
@@ -191,7 +195,7 @@ void VR::UpdateGameplayMode(bool inGame)
     const bool changed = r.effective != previous;
     const bool classic = ClassicLike(r.effective);
     if (changed && classic && previous == Effective::Physical)
-        ResetPhysicalStateForClassic();
+        ResetPhysicalStateForClassic(r.effective == Effective::Classic);
     // Idempotent: also applies the overlay at start-up (the first resolved
     // mode equals the initial PendingClassic) and after a config reload.
     ApplyGameplayModeOverrides(classic);

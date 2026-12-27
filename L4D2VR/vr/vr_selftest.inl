@@ -434,7 +434,7 @@ bool VR::RunSelfTestStep(const std::string& step, float t, C_BasePlayer* player)
         const int activeSlot = SelfTestActiveSlot(player);
         if (active && activeSlot >= 0 && StowedSlot() != activeSlot)
         {
-            StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+            StowActiveWeapon(ItemTag(active), activeSlot, "self-test setup: the hand is empty before a draw");
             m_GripToggle.Adopt(false, false);   // as a real put-away: the toggle no longer holds
         }
     };
@@ -2320,7 +2320,7 @@ bool VR::RunSelfTestRealisticStep(const std::string& step, float t, C_BasePlayer
                     const int activeSlot = SelfTestActiveSlot(player);
                     if (reachLeft == ItemHandIsPhysicalLeft() && active && activeSlot >= 0 && StowedSlot() != activeSlot)
                     {
-                        StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the reaching hand is empty");
+                        StowActiveWeapon(ItemTag(active), activeSlot, "self-test setup: the reaching hand is empty");
                         m_GripToggle.Adopt(false, false);
                     }
                     return false; });
@@ -2454,7 +2454,7 @@ bool VR::RunSelfTestRealisticStep(const std::string& step, float t, C_BasePlayer
                 const int activeSlot = SelfTestActiveSlot(player);
                 if (active && activeSlot >= 0 && StowedSlot() != activeSlot)
                 {
-                    StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a pickup");
+                    StowActiveWeapon(ItemTag(active), activeSlot, "self-test setup: the hand is empty before a pickup");
                     m_GripToggle.Adopt(false, false);
                 }
                 // A kit spawner 0.5 m ahead of the head and 0.45 m below it.

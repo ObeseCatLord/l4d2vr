@@ -30,29 +30,31 @@ void VR::PublishPhysicalScopeLens(const PhysicalScopeLensSnapshot& sample)
     const int eye = m_VrHandsActiveEyeIndex;
     const CViewSetup* view = m_VrHandsActiveEyeView;
     // Why a captured lens was not published ([VR][Scope], once per reason).
-    auto refuse = [&](const char* why)
+    enum class Refusal : uint32_t { ScopesOff, NoTracking, NoEyeView, PlayerState, OtherWeapon, Geometry, EyeFov, SceneMapping, ControllerPose, WeaponIdentity };
+    auto refuse = [&](Refusal reason, const char* why)
     {
-        static std::mutex s_mutex;
-        static std::unordered_set<std::string> s_logged;
-        std::lock_guard<std::mutex> lock(s_mutex);
-        if (s_logged.insert(why).second)
-            Game::logMsg("[VR][Scope] lens not published: %s (weapon %d, lens weapon %d, eye %d)", why,
-                m_PhysicalScopeWeaponId.load(std::memory_order_acquire), sample.weaponId, eye);
+        static std::atomic<uint32_t> s_logged{ 0u };
+        const uint32_t bit = 1u << static_cast<uint32_t>(reason);
+        if ((s_logged.load(std::memory_order_relaxed) & bit) != 0u ||
+            (s_logged.fetch_or(bit, std::memory_order_relaxed) & bit) != 0u)
+            return;
+        Game::logMsg("[VR][Scope] lens not published: %s (weapon %d, lens weapon %d, eye %d)", why,
+            m_PhysicalScopeWeaponId.load(std::memory_order_acquire), sample.weaponId, eye);
     };
-    if (!IsPhysicalScopeMode() || !m_ScopeEnabled) return refuse("scopes off");
-    if (!HasFreshPhysicalScopeTracking()) return refuse("no fresh tracking");
-    if (!view || eye < 0 || eye > 1) return refuse("no eye view (outside the VR hands eye render)");
+    if (!IsPhysicalScopeMode() || !m_ScopeEnabled) return refuse(Refusal::ScopesOff, "scopes off");
+    if (!HasFreshPhysicalScopeTracking()) return refuse(Refusal::NoTracking, "no fresh tracking");
+    if (!view || eye < 0 || eye > 1) return refuse(Refusal::NoEyeView, "no eye view (outside the VR hands eye render)");
     if (!m_FirstPersonControlReady.load(std::memory_order_acquire) ||
         m_RenderPlayerIncap.load(std::memory_order_acquire) || m_RenderTpObserver.load(std::memory_order_acquire) ||
         m_RenderPlayerControlledBySI.load(std::memory_order_acquire) ||
-        m_ManualInventoryEmptyHandsActive.load(std::memory_order_acquire)) return refuse("player state");
-    if (sample.weaponId != m_PhysicalScopeWeaponId.load(std::memory_order_acquire)) return refuse("lens of another weapon");
+        m_ManualInventoryEmptyHandsActive.load(std::memory_order_acquire)) return refuse(Refusal::PlayerState, "player state");
+    if (sample.weaponId != m_PhysicalScopeWeaponId.load(std::memory_order_acquire)) return refuse(Refusal::OtherWeapon, "lens of another weapon");
     if (!l4d2vr_optics::Finite(sample.center) || !l4d2vr_optics::Finite(sample.forward) ||
         !l4d2vr_optics::Finite(sample.right) || !l4d2vr_optics::Finite(sample.up) ||
-        !std::isfinite(sample.radius) || sample.radius <= 0.01f || sample.radius > 8.0f) return refuse("lens geometry");
+        !std::isfinite(sample.radius) || sample.radius <= 0.01f || sample.radius > 8.0f) return refuse(Refusal::Geometry, "lens geometry");
     if (view->width <= 0 || view->height <= 0 || !std::isfinite(view->fov) ||
         view->fov < 1.0f || view->fov >= 179.0f || !std::isfinite(view->fovViewmodel) ||
-        view->fovViewmodel < 1.0f || view->fovViewmodel >= 179.0f) return refuse("eye view fov");
+        view->fovViewmodel < 1.0f || view->fovViewmodel >= 179.0f) return refuse(Refusal::EyeFov, "eye view fov");
     PhysicalScopeLensSnapshot lens = sample;
     lens.sceneCenter = ScopeViewmodelPointToScene(*view, lens.center);
     lens.sceneForward = ScopeViewmodelPointToScene(*view, lens.center + lens.forward) - lens.sceneCenter;
@@ -60,15 +62,15 @@ void VR::PublishPhysicalScopeLens(const PhysicalScopeLensSnapshot& sample)
     const Vector sceneEdge = ScopeViewmodelPointToScene(*view, lens.center + lens.right * lens.radius);
     lens.sceneRadius = (sceneEdge - lens.sceneCenter).Length();
     if (!l4d2vr_optics::Finite(lens.sceneCenter) || !l4d2vr_optics::Normalize(lens.sceneForward) ||
-        !l4d2vr_optics::Normalize(lens.sceneUp)) return refuse("scene mapping");
+        !l4d2vr_optics::Normalize(lens.sceneUp)) return refuse(Refusal::SceneMapping, "scene mapping");
     lens.magnification = m_PhysicalScopeMagnification.load(std::memory_order_acquire);
     lens.trackingPose.origin = GetRightControllerAbsPos();
     QAngle::AngleVectors(GetRightControllerAbsAngle(),&lens.trackingPose.forward,&lens.trackingPose.right,&lens.trackingPose.up);
-    if (!l4d2vr_optics::Valid(lens.trackingPose)) return refuse("controller pose");
+    if (!l4d2vr_optics::Valid(lens.trackingPose)) return refuse(Refusal::ControllerPose, "controller pose");
     lens.publishedAt = GetTickCount64();
     std::lock_guard<std::mutex> lock(m_PhysicalScopeLensMutex);
     if (!m_PhysicalScopeWeapons.Current().Valid() || m_PhysicalScopeWeapons.Current().id != lens.weaponId)
-        return refuse("weapon identity (owner/handle) not tracked");
+        return refuse(Refusal::WeaponIdentity, "weapon identity (owner/handle) not tracked");
     lens.weapon = m_PhysicalScopeWeapons.Current();
     m_PhysicalScopeLenses[eye] = lens;
 }
@@ -376,8 +378,9 @@ bool VR::DrawNativeThrowArcForEye(const CViewSetup& view, int eyeIndex, const Na
             device->Release();
         }
     } restore{device};
+    // CreateStateBlock captures the state itself; a Capture() here did it twice.
     if (FAILED(device->CreateStateBlock(D3DSBT_ALL, &restore.state)) || !restore.state ||
-        !(restore.captured = SUCCEEDED(restore.state->Capture())) || FAILED(device->GetRenderTarget(0, &restore.target)))
+        !(restore.captured = true) || FAILED(device->GetRenderTarget(0, &restore.target)))
         return false;
     restore.haveViewport = SUCCEEDED(device->GetViewport(&restore.viewport));
     if (!restore.haveViewport || FAILED(device->SetRenderTarget(0, surface))) return false;
@@ -387,8 +390,10 @@ bool VR::DrawNativeThrowArcForEye(const CViewSetup& view, int eyeIndex, const Na
     const float zFar = std::isfinite(view.zFar) && view.zFar > zNear ? view.zFar : 30000.0f;
     const D3DMATRIX world = ScopeD3DMatrix(VrHandMath::Identity());
     const D3DMATRIX camera = ScopeD3DMatrix(VrHandMath::BuildSourceView(view.origin, view.angles));
+    // The arc's points are in the scene layer: its aspect, not the viewmodel's
+    // (ResolveVrHandsSceneAspect; 2.0.16, render review S3).
     const D3DMATRIX projection = ScopeD3DMatrix(VrHandMath::BuildPerspective(view.fov,
-        static_cast<float>(view.width) / view.height, zNear, zFar));
+        l4d2vr_optics::SceneAspect(view.m_flAspectRatio, view.width, view.height), zNear, zFar));
     struct Vertex { Vector position; D3DCOLOR color; };
     std::vector<Vertex> mesh;
     const size_t count = arc.points.size();
@@ -538,8 +543,9 @@ bool VR::DrawPhysicalScopeLensForEye(const CViewSetup& view, int eyeIndex, const
             device->Release();
         }
     } restore{device};
+    // CreateStateBlock captures the state itself; a Capture() here did it twice.
     if (FAILED(device->CreateStateBlock(D3DSBT_ALL, &restore.state)) || !restore.state ||
-        !(restore.captured = SUCCEEDED(restore.state->Capture())) || FAILED(device->GetRenderTarget(0, &restore.target)) ||
+        !(restore.captured = true) || FAILED(device->GetRenderTarget(0, &restore.target)) ||
         FAILED(device->GetDepthStencilSurface(&restore.depth)) || !restore.depth) return false;
     restore.haveViewport = SUCCEEDED(device->GetViewport(&restore.viewport));
     if (!restore.haveViewport || FAILED(device->SetRenderTarget(0, surface))) return false;

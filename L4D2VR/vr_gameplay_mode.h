@@ -141,16 +141,17 @@ namespace l4d2vr_gameplay_mode
 
     constexpr std::uint32_t kOpusVoiceFeature = 0x2000u;   // l4d2vr_features::OpusVoice
 
-    inline WirePolicy PolicyFor(Effective e, std::uint32_t serverFeatures, bool poseServerCapable)
+    // serverSpeaks: this server acknowledged the mod, or this process hosts it.
+    // Only a desktop client needs it: until then it sends stock data (2.0.16,
+    // review 2.0.15 C7: desktop players stay vanilla by construction).
+    inline WirePolicy PolicyFor(Effective e, std::uint32_t serverFeatures, bool poseServerCapable, bool serverSpeaks = false)
     {
         WirePolicy p{};
         // Relay features the server offers itself (also a partial plugin):
         // in every mode.
         p.poseRelay = poseServerCapable;
         p.opusVoice = (serverFeatures & kOpusVoiceFeature) != 0u;
-        // Desktop clients keep their behaviour (they send no VR gameplay data;
-        // the existing gates decide).
-        const bool full = e == Effective::Physical || e == Effective::Vanilla;
+        const bool full = e == Effective::Physical || (e == Effective::Vanilla && serverSpeaks);
         p.encodeUsercmd = full;
         p.protocolImpulses = full;
         p.gameplayCommands = full;

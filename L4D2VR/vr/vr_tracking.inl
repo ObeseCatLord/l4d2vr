@@ -1306,13 +1306,15 @@ void VR::UpdateTracking()
         if (sequence != m_SpaceRebaseSeenSequence)
         {
             m_SpaceRebaseSeenSequence = sequence;
-            m_SpaceRebaser.OnChange(nowMs);
+            m_SpaceRebaser.OnChange(nowMs, l4d2vr_space_rebase::TakeChange());
         }
         const float yawStep = m_SpaceRebasePrevRawYawValid
             ? l4d2vr_space_rebase::YawStep(m_SpaceRebasePrevRawYaw, rawHmdLocalYaw) : 0.0f;
         const float step = (hmdPosLocal - m_HmdPosLocalPrev).Length();
         if (m_SpaceRebaser.Pending(nowMs) &&
-            m_SpaceRebaser.ShouldRebase(nowMs, step, yawStep))
+            // Back to the runtime's axes (GetPoseData: x = -z, y = -x, z = y).
+            m_SpaceRebaser.ShouldRebase(nowMs, { -m_HmdPosLocalPrev.y, m_HmdPosLocalPrev.z, -m_HmdPosLocalPrev.x },
+                { -hmdPosLocal.y, hmdPosLocal.z, -hmdPosLocal.x }, yawStep))
         {
             m_HmdPosLocalPrev = hmdPosLocal;
             if (!routeHmdYawThroughTurnPath)

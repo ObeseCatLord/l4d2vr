@@ -198,7 +198,7 @@ void VR::ForgetStaleStowedWeapon(C_BasePlayer* localPlayer, bool isObserverOrIdl
     const bool layoutOn = m_BodyGripInventoryEnabled && m_HolsterPavlovLayoutEnabled;
     C_BaseCombatWeapon* const active = (localPlayer && !isObserverOrIdle) ? localPlayer->GetActiveWeapon() : nullptr;
     const char* why = !m_IsVREnabled ? "VR off" : !layoutOn ? "holster layout off" : !active ? "no player" :
-        reinterpret_cast<uintptr_t>(active) != slung ? "the active weapon changed" : nullptr;
+        ItemTag(active) != slung ? "the active weapon changed" : nullptr;
     if (!why)
         return;
     m_ChestSlungWeapon.store(0u, std::memory_order_release);
@@ -230,7 +230,7 @@ void VR::UpdateChestSling(C_BasePlayer* localPlayer, bool ready, const l4d2vr_ho
     C_BaseCombatWeapon* const active = localPlayer ? localPlayer->GetActiveWeapon() : nullptr;
     const bool alive = ready && localPlayer != nullptr;
     const bool optionOn = onSling ? (m_ChestSlingEnabled || m_HolsterEmptyHands) : m_HolsterEmptyHands;
-    if (!optionOn || !alive || reinterpret_cast<uintptr_t>(active) != slung)
+    if (!optionOn || !alive || ItemTag(active) != slung)
     {
         m_ChestSlungWeapon.store(0u, std::memory_order_release);
         Game::logMsg("[VR][ChestSling] cleared slot%d (%s)", stowedSlot + 1, !optionOn ? "option off" : !alive ? "not ready" :

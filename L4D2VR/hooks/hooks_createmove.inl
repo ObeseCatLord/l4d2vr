@@ -1216,7 +1216,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
 			const char* activeWeaponNetClass = activeBaseWeapon
 				? m_Game->GetNetworkClassName(reinterpret_cast<uintptr_t*>(activeBaseWeapon))
 				: nullptr;
-			const uintptr_t activeWeaponTag = reinterpret_cast<uintptr_t>(activeWeapon);
+			const uintptr_t activeWeaponTag = VR::ItemTag(activeWeapon);
 			const int activeWeaponId = activeWeapon
 				? static_cast<int>(activeWeapon->GetWeaponID())
 				: static_cast<int>(C_WeaponCSBase::WeaponID::NONE);
@@ -1986,7 +1986,7 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
     // A gun on the chest sling cannot fire, aim-shove or reload.
     // 2.0.11: only while the stowed gun is still the active weapon.
     if (m_VR && localPlayerForAutoActions &&
-        m_VR->ChestSlingHolds(reinterpret_cast<uintptr_t>(localPlayerForAutoActions->GetActiveWeapon())))
+        m_VR->ChestSlingHolds(VR::ItemTag(localPlayerForAutoActions->GetActiveWeapon())))
         cmd->buttons = l4d2vr_chest_sling::FilterButtons(cmd->buttons, true);
     // The pose this firing command is fired along (sent with it, and used by
     // the listen host when it runs the command).
@@ -1994,8 +1994,8 @@ bool __fastcall Hooks::dCreateMove(void* ecx, void* edx, float flInputSampleTime
         RecoilCacheShotPose(cmd->command_number, (cmd->buttons & 1) != 0);
     // 2.0.13: the stock-usercmd gate (vr_gameplay_mode.h). In classic nothing
     // above should have set a protocol impulse or marker bit; if anything did,
-    // it never leaves the client.
-    if (m_VR && m_VR->m_IsVREnabled)
+    // it never leaves the client. 2.0.16: desktop clients pass it too.
+    if (m_VR)
     {
         const auto wire = m_VR->GameplayWirePolicy();
         const bool releaseReloadGate = Hooks::s_ServerUnderstandsVR &&

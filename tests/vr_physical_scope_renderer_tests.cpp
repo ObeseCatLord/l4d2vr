@@ -159,7 +159,8 @@ struct IDirect3DDevice9 {
     HRESULT CreateStateBlock(int, IDirect3DStateBlock9** out)
     {
         if (failure == "CreateStateBlock") { *out = nullptr; return E_FAIL; }
-        *out = new IDirect3DStateBlock9(this); ++stateBlocks; return S_OK;
+        *out = new IDirect3DStateBlock9(this); (*out)->saved = pipeline;   // D3D9 captures at creation
+        ++stateBlocks; return S_OK;
     }
     HRESULT GetRenderTarget(int, IDirect3DSurface9** out)
     { if (failure == "GetRenderTarget") { *out = nullptr; return E_FAIL; } *out = target; ++target->refs; return S_OK; }
@@ -341,7 +342,7 @@ int main()
         CHECK(device.draws.size() == static_cast<size_t>(fail));
         CHECK(device.pipeline == before && device.target == &device.original); Balanced(device);
     }
-    for (const char* failure : {"GetDevice", "CreateStateBlock", "Capture", "GetRenderTarget", "GetDepth", "GetViewport"}) {
+    for (const char* failure : {"GetDevice", "CreateStateBlock", "GetRenderTarget", "GetDepth", "GetViewport"}) {
         IDirect3DDevice9 device; VR vr; const auto lens = Setup(vr, device);
         const auto before = device.pipeline; device.failure = failure;
         CHECK(!vr.DrawPhysicalScopeLensForEye(CViewSetup{}, 0, lens));

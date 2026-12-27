@@ -8941,6 +8941,7 @@ namespace
         VR* vr,
         void* drawState,
         const std::string& modelName,
+        const std::string& lowerModel,   // DrawModelExecute already has it (H3)
         const void* pFinalBoneToWorld,
         vr_vm_stabilize::Mat3x4*& outBones)
     {
@@ -8950,7 +8951,6 @@ namespace
                 (vr->m_ReloadHintMask.load(std::memory_order_acquire) & 16u) == 0u) ||
             !drawState || !pFinalBoneToWorld)
             return false;
-        const std::string lowerModel = vr_vm_stabilize::ToLowerAscii(modelName);
         if (!HooksModelNameIsViewmodel(lowerModel))
             return false;
         MagazineInteractionBoxSnapshot box{};
@@ -8981,13 +8981,13 @@ namespace
         VR* vr,
         void* drawState,
         const std::string& modelName,
+        const std::string& lowerModel,   // DrawModelExecute already has it (H3)
         const void* pFinalBoneToWorld,
         vr_vm_stabilize::Mat3x4*& outBones)
     {
         outBones = nullptr;
         if (!vr || (vr->m_ReloadHintMask.load(std::memory_order_acquire) & 2u) == 0u || !drawState || !pFinalBoneToWorld)
             return false;
-        const std::string lowerModel = vr_vm_stabilize::ToLowerAscii(modelName);
         if (!HooksModelNameIsViewmodel(lowerModel))
             return false;
         MagazineInteractionBoxSnapshot box{};
@@ -9017,13 +9017,12 @@ namespace
     inline void PublishViewmodelSightBore(
         VR* vr,
         void* drawState,
-        const std::string& modelName,
+        const std::string& lowerModel,
         const ModelRenderInfo_t& info,
         const void* pFinalBoneToWorld)
     {
-        if (!vr || !vr->m_SightAutoAlignEnabled || !drawState || !pFinalBoneToWorld || modelName.empty())
+        if (!vr || !vr->m_SightAutoAlignEnabled || !drawState || !pFinalBoneToWorld || lowerModel.empty())
             return;
-        const std::string lowerModel = vr_vm_stabilize::ToLowerAscii(modelName);
         if (!HooksModelNameIsViewmodel(lowerModel) || HooksModelNameIsArmsOrHands(lowerModel))
             return;
         // Only the gun in the hand: guns on the holsters are drawn with their
@@ -27360,6 +27359,64 @@ static l4d2vr_dual::Hand ApplyIndependentDualPistolBones(VR* vr, void* state,
     return singleLeft ? (canRetarget ? l4d2vr_dual::Hand::Left : l4d2vr_dual::Hand::None) : l4d2vr_dual::Hand::Right;
 }
 
+// Which bones of the dual-pistol viewmodel are what: read once per model
+// (2.0.16, render review DP4: it used to be rebuilt for every draw while the
+// pair was held).
+struct DualReloadBoneMap
+{
+    const uint8_t* studioHdr = nullptr;
+    int checksum = 0, studioLength = 0;
+    bool valid = false;
+    int count = 0;
+    int root[2] = { -1, -1 }, clip[2] = { -1, -1 }, slide[2] = { -1, -1 }, leftBolt = -1;
+    std::vector<int> parents, gunOf;
+};
+static bool BuildDualReloadBoneMap(void* state, DualReloadBoneMap& map)
+{
+    std::vector<std::string> names;
+    int count = 0, boneIndex = 0, stride = 0, countOffset = 0;
+    if (!vr_vm_stabilize::TryCollectBoneNamesFromDrawState(state, names, map.parents, count, boneIndex, stride, countOffset) ||
+        count <= 0 || count > 512 || static_cast<int>(names.size()) < count || static_cast<int>(map.parents.size()) < count)
+        return false;
+    map.count = count;
+    int (&root)[2] = map.root, (&clip)[2] = map.clip, (&slide)[2] = map.slide;
+    int& leftBolt = map.leftBolt;
+    std::vector<std::string> lower(static_cast<size_t>(count));
+    for (int bone = 0; bone < count; ++bone)
+    {
+        const std::string name = lower[static_cast<size_t>(bone)] = vr_vm_stabilize::ToLowerAscii(names[static_cast<size_t>(bone)]);
+        if (name == "valvebiped.weapon_bone") root[0] = bone;
+        else if (name == "valvebiped.weapon_bone_l") root[1] = bone;
+        else if (name == "valvebiped.weapon_clip") clip[0] = bone;
+        else if (name == "valvebiped.weapon_clip_l") clip[1] = bone;
+        else if (name == "valvebiped.weapon_charger_slide") slide[0] = bone;
+        else if (name == "valvebiped.weapon_charger_slide_l") slide[1] = bone;
+        else if (name == "valvebiped.weapon_bolt_l") leftBolt = bone;   // the left slide's front, outside its subtree
+    }
+    if (root[0] < 0 || root[1] < 0 || clip[0] < 0 || clip[1] < 0) return false;
+    const std::vector<int>& parents = map.parents;
+    auto inSubtree = [&](int bone, int top)
+    {
+        for (int depth = 0; depth < count && bone >= 0 && bone < count; ++depth)
+        {
+            if (bone == top) return true;
+            bone = parents[static_cast<size_t>(bone)];
+        }
+        return false;
+    };
+    // Which gun each bone belongs to (the same rule as the independent retarget).
+    std::vector<int>& gunOf = map.gunOf;
+    gunOf.assign(static_cast<size_t>(count), -1);
+    for (int bone = 0; bone < count; ++bone)
+    {
+        const std::string& name = lower[static_cast<size_t>(bone)];
+        const bool left = inSubtree(bone, root[1]) || (name.find("weapon_") != std::string::npos &&
+            name.size() >= 2 && name.compare(name.size() - 2, 2, "_l") == 0);
+        gunOf[static_cast<size_t>(bone)] = left ? 1 : inSubtree(bone, root[0]) ? 0 : -1;
+    }
+    return true;
+}
+
 // Physical dual-pistol reload on the dual viewmodel (vr_dual_reload.h; the logic
 // is vr_hands/vr_dual_reload_bridge.inl). Runs on the final bones after the
 // independent-pistol retarget: stacks the moving gun beside the receiving one,
@@ -27381,26 +27438,26 @@ static bool ApplyDualReloadViewmodelPose(VR* vr, void* state, const std::string&
     if (!vr->GetDualReloadRenderState(rs)) return false;
     const std::string model = vr_vm_stabilize::ToLowerAscii(modelName);
     if (!HooksModelNameIsViewmodel(model) || model.find("dual_pistol") == std::string::npos) return false;
-    std::vector<std::string> names;
-    std::vector<int> parents;
-    int count = 0, boneIndex = 0, stride = 0, countOffset = 0;
-    if (!vr_vm_stabilize::TryCollectBoneNamesFromDrawState(state, names, parents, count, boneIndex, stride, countOffset) ||
-        count <= 0 || count > 512 || static_cast<int>(names.size()) < count || static_cast<int>(parents.size()) < count)
-        return false;
-    int root[2] = { -1, -1 }, clip[2] = { -1, -1 }, slide[2] = { -1, -1 }, leftBolt = -1;
-    std::vector<std::string> lower(static_cast<size_t>(count));
-    for (int bone = 0; bone < count; ++bone)
+    const uint8_t* studioHdr = nullptr;
+    if (!vr_vm_stabilize::TryGetStudioHdrFromDrawState(state, studioHdr) || !studioHdr) return false;
+    int checksum = 0, studioLength = 0;
+    vr_vm_stabilize::SafeRead(studioHdr + 0x08, checksum);
+    vr_vm_stabilize::SafeRead(studioHdr + 0x4C, studioLength);
+    static thread_local DualReloadBoneMap s_map;
+    if (s_map.studioHdr != studioHdr || s_map.checksum != checksum || s_map.studioLength != studioLength)
     {
-        const std::string name = lower[static_cast<size_t>(bone)] = vr_vm_stabilize::ToLowerAscii(names[static_cast<size_t>(bone)]);
-        if (name == "valvebiped.weapon_bone") root[0] = bone;
-        else if (name == "valvebiped.weapon_bone_l") root[1] = bone;
-        else if (name == "valvebiped.weapon_clip") clip[0] = bone;
-        else if (name == "valvebiped.weapon_clip_l") clip[1] = bone;
-        else if (name == "valvebiped.weapon_charger_slide") slide[0] = bone;
-        else if (name == "valvebiped.weapon_charger_slide_l") slide[1] = bone;
-        else if (name == "valvebiped.weapon_bolt_l") leftBolt = bone;   // the left slide's front, outside its subtree
+        s_map = DualReloadBoneMap{};
+        s_map.studioHdr = studioHdr; s_map.checksum = checksum; s_map.studioLength = studioLength;
+        s_map.valid = BuildDualReloadBoneMap(state, s_map);
     }
-    if (root[0] < 0 || root[1] < 0 || clip[0] < 0 || clip[1] < 0) return false;
+    if (!s_map.valid) return false;
+    const int count = s_map.count;
+    const std::vector<int>& parents = s_map.parents;
+    const std::vector<int>& gunOf = s_map.gunOf;
+    const int (&root)[2] = s_map.root;
+    const int (&clip)[2] = s_map.clip;
+    const int (&slide)[2] = s_map.slide;
+    const int leftBolt = s_map.leftBolt;
     auto inSubtree = [&](int bone, int top)
     {
         for (int depth = 0; depth < count && bone >= 0 && bone < count; ++depth)
@@ -27410,15 +27467,6 @@ static bool ApplyDualReloadViewmodelPose(VR* vr, void* state, const std::string&
         }
         return false;
     };
-    // Which gun each bone belongs to (the same rule as the independent retarget).
-    std::vector<int> gunOf(static_cast<size_t>(count), -1);
-    for (int bone = 0; bone < count; ++bone)
-    {
-        const std::string& name = lower[static_cast<size_t>(bone)];
-        const bool left = inSubtree(bone, root[1]) || (name.find("weapon_") != std::string::npos &&
-            name.size() >= 2 && name.compare(name.size() - 2, 2, "_l") == 0);
-        gunOf[static_cast<size_t>(bone)] = left ? 1 : inSubtree(bone, root[0]) ? 0 : -1;
-    }
     const auto* source = reinterpret_cast<const vr_vm_stabilize::Mat3x4*>(bones);
     auto* out = vr_vm_stabilize::AllocStableBones(count, vr->m_RenderFrameSeq.load(std::memory_order_relaxed));
     if (!out) return false;
@@ -29178,7 +29226,7 @@ void Hooks::DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelR
             HooksDrawGlow(ecx, state, pDrawInfo, dualReloadSlideGlowBones, hintMaterial, kGlowNextStep);
 
     if (!shadowDepthDraw && m_VR && pBonesToWorldFinal)
-        PublishViewmodelSightBore(m_VR, state, modelName, *pDrawInfo, pBonesToWorldFinal);
+        PublishViewmodelSightBore(m_VR, state, lowerModelName, *pDrawInfo, pBonesToWorldFinal);
     // 2.0.12: the control watchdog's "hands drawn" heartbeat.
     if (!shadowDepthDraw && m_VR && HooksModelNameIsViewmodel(lowerModelName))
         m_VR->m_ViewmodelDrawnAtMs.store(GetTickCount64(), std::memory_order_release);
@@ -29218,7 +29266,7 @@ void Hooks::DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelR
     {
         vr_vm_stabilize::Mat3x4* glowBones = nullptr;
         IMaterial* const glowMaterial = HooksHolsterHighlightMaterial();
-        if (glowMaterial && BuildMagazineEmptyGlowBones(m_VR, state, modelName, pBonesToWorldFinal, glowBones) && glowBones)
+        if (glowMaterial && BuildMagazineEmptyGlowBones(m_VR, state, modelName, lowerModelName, pBonesToWorldFinal, glowBones) && glowBones)
         {
             // The magazine to slap out (bit 16) gets the cool next-step glow; an
             // empty gun's magazine the warm one.
@@ -29226,7 +29274,7 @@ void Hooks::DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelR
             HooksDrawGlow(ecx, state, pDrawInfo, glowBones, glowMaterial, slapTarget ? kGlowNextStep : kGlowAttention);
         }
         vr_vm_stabilize::Mat3x4* boltGlowBones = nullptr;
-        if (glowMaterial && BuildReloadBoltGlowBones(m_VR, state, modelName, pBonesToWorldFinal, boltGlowBones) && boltGlowBones)
+        if (glowMaterial && BuildReloadBoltGlowBones(m_VR, state, modelName, lowerModelName, pBonesToWorldFinal, boltGlowBones) && boltGlowBones)
             HooksDrawGlow(ecx, state, pDrawInfo, boltGlowBones, glowMaterial, kGlowHandle);
     }
 

@@ -193,9 +193,19 @@ static void TestPhysicalAndDesktopUnchanged()
     CHECK(!SanitizeStockUsercmd(phys, imp, buttons));
     CHECK(imp == 236 && buttons == static_cast<int>(1u << 27));
     CHECK(AllowServerCommand(phys, "l4d2vr_mag_action_v3 1"));
-    // Desktop keeps its old behaviour (the existing gates decide).
+    // Desktop: stock data until the server acknowledged the mod (or is this process).
     const WirePolicy desk = PolicyFor(Effective::Vanilla, 0u, false);
-    CHECK(desk.gameplayCommands && AllowServerCommand(desk, "l4d2vr_pose_hello 3"));
+    CHECK(!desk.gameplayCommands && !desk.protocolImpulses && !desk.encodeUsercmd);
+    CHECK(AllowServerCommand(desk, "l4d2vr_pose_hello 3") && AllowServerCommand(desk, "say hello"));
+    CHECK(!AllowServerCommand(desk, "l4d2vr_feature_hello 3fff 1"));
+    imp = 236; buttons = static_cast<int>(1u << 27) | 1;
+    CHECK(SanitizeStockUsercmd(desk, imp, buttons) && imp == 0 && buttons == 1);
+    imp = 100; buttons = 1 | (1 << 13);
+    CHECK(!SanitizeStockUsercmd(desk, imp, buttons) && imp == 100);
+    const WirePolicy known = PolicyFor(Effective::Vanilla, 0u, false, true);
+    CHECK(known.gameplayCommands && known.protocolImpulses && AllowServerCommand(known, "l4d2vr_feature_hello 3fff 1"));
+    // It never opens classic.
+    CHECK(!PolicyFor(Effective::Classic, 0u, false, true).gameplayCommands);
 }
 
 // The mod never writes a cheat-protected or server-replicated cvar directly.

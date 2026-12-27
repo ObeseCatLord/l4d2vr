@@ -103,6 +103,40 @@ static void TestMapIsNeverSeenHalfRebuilt()
     CHECK(torn.load() == 0);
 }
 
+// Two readers that always overlap (game and render thread in multicore
+// rendering) leave no instant without a reader; the writer still gets in.
+static void TestWriterGetsInBetweenOverlappingReaders()
+{
+    ConfigLock lock;
+    std::atomic<bool> stop{ false };
+    std::atomic<int> generation[2] = { {0}, {0} };
+    auto reader = [&](int self) {
+        while (!stop)
+        {
+            ConfigLock::ReadScope read(lock);
+            ++generation[self];
+            const int other = generation[1 - self].load();
+            // Keep reading until the other thread enters again. The limits
+            // differ, so the two never let go at the same moment.
+            const auto start = std::chrono::steady_clock::now();
+            while (!stop && generation[1 - self].load() == other &&
+                std::chrono::steady_clock::now() - start < std::chrono::milliseconds(self == 0 ? 12 : 40))
+                std::this_thread::yield();
+        }
+    };
+    std::thread a(reader, 0), b(reader, 1);
+    while (generation[0] < 3 || generation[1] < 3)
+        std::this_thread::yield();
+    {
+        ConfigLock::WriteScope write(lock, std::chrono::milliseconds(8000));
+        CHECK(write.Owns());
+    }
+    stop = true;
+    a.join();
+    b.join();
+    static_assert(ConfigLock::GapMs(99) == 0 && ConfigLock::GapMs(100) == 5 && ConfigLock::GapMs(5000) == 50);
+}
+
 static void TestMaybeReadScope()
 {
     ConfigLock lock;
@@ -122,6 +156,7 @@ int main()
     TestNestedReadersAndDeferredWrite();
     TestWriterTimesOutWhileOtherThreadReads();
     TestMapIsNeverSeenHalfRebuilt();
+    TestWriterGetsInBetweenOverlappingReaders();
     TestMaybeReadScope();
     std::printf("vr_config_lock_tests: %d checks, %d failures\n", g_Checks, g_Failures);
     return g_Failures == 0 ? 0 : 1;

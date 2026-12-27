@@ -66,6 +66,43 @@ namespace l4d2vr_item_hand
             reason == Reason::AutoReturn || reason == Reason::FreeHandDraw;
     }
 
+    // What names an item in the ownership code (2.0.16, review 2.0.15 C6): its
+    // entity handle (index and serial). An address can be reused by the next
+    // item of the same class; a handle is not. The address stands in only when
+    // the entity gives no handle.
+    inline std::uintptr_t ItemTagFrom(std::uintptr_t address, std::uint32_t handle)
+    {
+        if (address == 0u) return 0u;
+        return handle != 0u && handle != 0xffffffffu ? static_cast<std::uintptr_t>(handle) : address;
+    }
+
+    // A level change is no reason to move the item to the other hand (2.0.16,
+    // review 2.0.15 C8): while there is no local player, and until the survivor
+    // stands in the new map, the hands stay as they were. Death, spectating or
+    // a long time without a game start over with the configured hands.
+    class LevelTransition
+    {
+    public:
+        static constexpr std::uint64_t kNoPlayerMs = 180000u;   // a slow map load
+        static constexpr std::uint64_t kArriveMs = 30000u;      // observer until the survivor is placed
+        // Every update. True: nobody holds anything, the hands start over.
+        bool Update(bool hasPlayer, bool observer, std::uint64_t nowMs)
+        {
+            if (!hasPlayer)
+            {
+                if (!m_Travelling || m_Arrived) { m_Travelling = true; m_Arrived = false; m_SinceMs = nowMs; }
+                return nowMs - m_SinceMs >= kNoPlayerMs;
+            }
+            if (!observer) { m_Travelling = false; return false; }
+            if (!m_Travelling) return true;
+            if (!m_Arrived) { m_Arrived = true; m_SinceMs = nowMs; }
+            return nowMs - m_SinceMs >= kArriveMs;
+        }
+    private:
+        bool m_Travelling = false, m_Arrived = false;
+        std::uint64_t m_SinceMs = 0u;
+    };
+
     // 2.0.12 (review s12 issue 15, E13, G5): every item remembers the physical
     // hand that last held it. When the GAME changes the active item by itself
     // (heal / pills / adrenaline / defib finished, a grenade thrown, an upgrade

@@ -314,15 +314,19 @@ namespace l4d2vr_pavlov_feel
 
         // input: hand travel / LinearRange (Pavlov's handle input). True when a
         // pulse is due, with its amplitude.
-        bool Update(float input, float minAmp, float maxAmp, float& amplitude)
+        // ticks: how many steps the handle passed since the last pulse (2.0.16,
+        // review 2.0.15 F4: a fast pull at a low frame rate passes several).
+        bool Update(float input, float minAmp, float maxAmp, float& amplitude, int* ticks = nullptr)
         {
             amplitude = 0.0f;
+            if (ticks) *ticks = 0;
             if (!m_Held || !std::isfinite(input))
                 return false;
             m_Accumulated += std::fabs(input - m_Last);
             m_Last = input;
             if (!(m_Accumulated > kHandlePulseStep) || input > 1.0f)
                 return false;
+            if (ticks) *ticks = std::clamp(static_cast<int>(m_Accumulated / kHandlePulseStep), 1, 100);
             m_Accumulated = 0.0f;
             const float u = std::clamp(input, 0.0f, 1.0f);
             amplitude = std::clamp(minAmp + (maxAmp - minAmp) * u, 0.0f, 1.0f);
@@ -334,6 +338,14 @@ namespace l4d2vr_pavlov_feel
         float m_Accumulated = 0.0f;
         bool m_Held = false;
     };
+
+    // One pulse for all the steps of a frame: as long as their 10 ms ticks would
+    // be, but never past the frame (the next one sends its own).
+    inline float HandlePulseSeconds(int ticks, float frameSeconds)
+    {
+        const float frame = std::isfinite(frameSeconds) ? std::clamp(frameSeconds, kHandlePulseSeconds, 0.05f) : kHandlePulseSeconds;
+        return std::clamp(static_cast<float>(ticks) * kHandlePulseSeconds, kHandlePulseSeconds, frame);
+    }
 
     // ---- Handle sounds (SPEC 3.3, 4.1) ----------------------------------------
     // GrabSound once the input passes 0.1; BoltLockSound when it reaches the

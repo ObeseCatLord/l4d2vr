@@ -3,6 +3,30 @@
 // by taking it from a holster, the sling or its stowed place: a held item never
 // moves to the other hand (no hand-off, no release transfer).
 
+// The client entity's own handle, taken only when the entity list agrees.
+static uint32_t ReadClientEntityHandle(void* entity)
+{
+    using tGetRefEHandle = const uint32_t* (__thiscall*)(void* thisptr);
+    __try
+    {
+        auto fn = reinterpret_cast<tGetRefEHandle>((*reinterpret_cast<void***>(entity))[2]);   // IHandleEntity::GetRefEHandle
+        const uint32_t* const handle = fn ? fn(entity) : nullptr;
+        if (!handle || *handle == 0u || *handle == 0xffffffffu || !g_Game || !g_Game->m_ClientEntityList)
+            return 0u;
+        return g_Game->m_ClientEntityList->GetClientEntityFromHandle(static_cast<int>(*handle)) == entity ? *handle : 0u;
+    }
+    __except (l4d2vr_frame_perf::CountFault())
+    {
+        return 0u;
+    }
+}
+
+uintptr_t VR::ItemTag(const void* weapon)
+{
+    return weapon ? l4d2vr_item_hand::ItemTagFrom(reinterpret_cast<uintptr_t>(weapon),
+        ReadClientEntityHandle(const_cast<void*>(weapon))) : 0u;
+}
+
 void VR::RequestItemHand(bool physicalLeft, l4d2vr_item_hand::Reason reason)
 {
     if (!l4d2vr_item_hand::ChangesHands(reason))
@@ -22,7 +46,7 @@ void VR::RequestItemHand(bool physicalLeft, l4d2vr_item_hand::Reason reason)
             C_BaseCombatWeapon* const active = player ? player->GetActiveWeapon() : nullptr;
             for (int i = 0; active && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
                 if (player->Weapon_GetSlot(i) == active)
-                    m_ItemOwners.Note(i, physicalLeft, reinterpret_cast<uintptr_t>(active));
+                    m_ItemOwners.Note(i, physicalLeft, ItemTag(active));
         }
     }
     // Only the draw the watch belongs to (or its own undo) keeps it running.
@@ -43,7 +67,9 @@ vr::VRActionHandle_t VR::ItemHandRoleAction(vr::VRActionHandle_t action) const
 
 void VR::CommitItemHandSwitch()
 {
-    if (!m_AmbidextrousItemHands && m_ItemHandSwapped.load(std::memory_order_acquire) && !m_ItemHandSwitch.Pending())
+    // 2.0.16 (C8): the classic overrides that run while a new map's server has not
+    // answered yet do not change the hands; settling in classic does.
+    if (!m_AmbidextrousItemHands && !GameplayModePending() && m_ItemHandSwapped.load(std::memory_order_acquire) && !m_ItemHandSwitch.Pending())
         m_ItemHandSwitch.Request(false, l4d2vr_item_hand::Reason::Reset);
     bool swapped = m_ItemHandSwapped.load(std::memory_order_acquire);
     l4d2vr_item_hand::Reason reason = l4d2vr_item_hand::Reason::None;
@@ -102,9 +128,9 @@ void VR::UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserve
     bool toggleApplies, bool gripValid, bool& gripDown, bool& gripJustPressed, uint32_t& weaponGripInputState)
 {
     // Nobody holds anything: the next life (or the next VR session) starts with
-    // the configured hands.
+    // the configured hands. A level change is not a new life (LevelTransition).
     if (m_ItemHandSwapped.load(std::memory_order_acquire) && !m_ItemHandSwitch.Pending() &&
-        (!m_AmbidextrousItemHands || !m_IsVREnabled || m_MouseModeEnabled || !localPlayer || isObserverOrIdle))
+        ((!m_AmbidextrousItemHands && !GameplayModePending()) || !m_IsVREnabled || m_MouseModeEnabled || m_ItemHandStartOver))
     {
         RequestItemHand(m_LeftHanded, l4d2vr_item_hand::Reason::Reset);
     }
@@ -122,7 +148,7 @@ void VR::UpdateItemHandGripTransitions(C_BasePlayer* localPlayer, bool isObserve
     // 2.0.11: a free-hand draw that did not draw within the watch window gives
     // the item back to the hand that held it (a held item never changes hands).
     {
-        const uintptr_t activeItem = localPlayer ? reinterpret_cast<uintptr_t>(localPlayer->GetActiveWeapon()) : 0u;
+        const uintptr_t activeItem = localPlayer ? ItemTag(localPlayer->GetActiveWeapon()) : 0u;
         if (m_ItemHandDrawWatch.Update(m_GripDrawSerial.load(std::memory_order_acquire), activeItem,
                 m_ItemHandSwitch.Pending(), GetTickCount64()))
         {
@@ -159,8 +185,11 @@ void VR::UpdateItemHandFollowsGame()
     if (m_Game && m_Game->m_EngineClient && m_Game->m_EngineClient->IsInGame())
         localPlayer = reinterpret_cast<C_BasePlayer*>(m_Game->GetClientEntity(m_Game->m_EngineClient->GetLocalPlayer()));
     const uint64_t nowMs = GetTickCount64();
+    if (!localPlayer)
+        m_ItemHandCachedObserver = true;   // what the new map's player is, is not known yet
+    m_ItemHandStartOver = m_ItemHandTransition.Update(localPlayer != nullptr, m_ItemHandCachedObserver, nowMs);
     C_BaseCombatWeapon* const active = localPlayer ? localPlayer->GetActiveWeapon() : nullptr;
-    const uintptr_t activeTag = reinterpret_cast<uintptr_t>(active);
+    const uintptr_t activeTag = ItemTag(active);
     int slot = -1;
     for (int i = 0; active && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
         if (localPlayer->Weapon_GetSlot(i) == active)
@@ -171,7 +200,7 @@ void VR::UpdateItemHandFollowsGame()
     {
         uintptr_t carried[l4d2vr_item_hand::OwnerHands::kSlots] = {};
         for (int i = 0; localPlayer && i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
-            carried[i] = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(i));
+            carried[i] = ItemTag(localPlayer->Weapon_GetSlot(i));
         m_FreeHandDraw.Retain(carried, l4d2vr_item_hand::OwnerHands::kSlots);
         const l4d2vr_item_hand::FreeDraw::Result result = m_FreeHandDraw.Update(inControl ? activeTag : 0u, nowMs);
         const l4d2vr_item_hand::FreeDraw::Entry& entry = m_FreeHandDraw.Last();
@@ -224,7 +253,7 @@ void VR::UpdateItemHandFollowsGame()
         m_ItemOwners.PickupRequested(m_ItemOwnerCarried, l4d2vr_item_hand::OwnerHands::kSlots, nowMs);
     }
     for (int i = 0; i < l4d2vr_item_hand::OwnerHands::kSlots; ++i)
-        m_ItemOwnerCarried[i] = localPlayer ? reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(i)) : 0u;
+        m_ItemOwnerCarried[i] = localPlayer ? ItemTag(localPlayer->Weapon_GetSlot(i)) : 0u;
     if (!m_AmbidextrousItemHands || !m_IsVREnabled || m_MouseModeEnabled || !localPlayer || m_ItemHandCachedObserver)
     {
         m_ItemOwners.Reset();
@@ -264,10 +293,10 @@ void VR::UpdateOwnershipInvariants(C_BasePlayer* localPlayer, bool ready, const 
     s.watched = ready && localPlayer != nullptr && frame != nullptr && frame->valid;
     s.classic = ClassicGameplayActive();
     C_BaseCombatWeapon* const active = localPlayer ? localPlayer->GetActiveWeapon() : nullptr;
-    s.activeItem = reinterpret_cast<uintptr_t>(active);
+    s.activeItem = ItemTag(active);
     s.activeSlot = activeSlot;
     for (int slot = 0; localPlayer && slot < 5; ++slot)
-        s.slotItem[slot] = reinterpret_cast<uintptr_t>(localPlayer->Weapon_GetSlot(slot));
+        s.slotItem[slot] = ItemTag(localPlayer->Weapon_GetSlot(slot));
     const bool itemLeft = ItemHandIsPhysicalLeft();
     const int itemHand = itemLeft ? 0 : 1;
     const int freeHand = 1 - itemHand;
@@ -572,7 +601,7 @@ bool VR::RunItemHandSelfTestStep(const std::string& step, float t, C_BasePlayer*
                 const int activeSlot = SelfTestActiveSlot(player);
                 if (!ItemHandIsPhysicalLeft() && active && activeSlot >= 0 && activeSlot != 1 && StowedSlot() != activeSlot)
                 {
-                    StowActiveWeapon(reinterpret_cast<uintptr_t>(active), activeSlot, "self-test setup: the hand is empty before a draw");
+                    StowActiveWeapon(ItemTag(active), activeSlot, "self-test setup: the hand is empty before a draw");
                     m_GripToggle.Adopt(false, false);
                 }
             }

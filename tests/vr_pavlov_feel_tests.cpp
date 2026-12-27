@@ -154,6 +154,15 @@ static void TestHandleTicks()
     CHECK(!ticker.Update(1.2f, 0.05f, 0.7f, amp));
     ticker.Release();
     CHECK(!ticker.Update(0.3f, 0.05f, 0.7f, amp));
+    // A fast pull at 30 fps: one pulse that lasts as long as its steps, up to the frame.
+    ticker.Grab(0.0f);
+    int ticks = 0;
+    CHECK(ticker.Update(0.0f, 0.5f, 1.0f, amp, &ticks) && ticks == 1);
+    CHECK(ticker.Update(0.025f, 0.5f, 1.0f, amp, &ticks) && ticks == 2);
+    CHECK(!ticker.Update(0.026f, 0.5f, 1.0f, amp, &ticks) && ticks == 0);
+    CHECK(Near(HandlePulseSeconds(1, 0.011f), 0.010f) && Near(HandlePulseSeconds(2, 0.033f), 0.020f));
+    CHECK(Near(HandlePulseSeconds(9, 0.033f), 0.033f) && Near(HandlePulseSeconds(9, 0.011f), 0.011f));
+    CHECK(Near(HandlePulseSeconds(9, 1.0f), 0.05f));
 }
 
 static void TestHandleSounds()

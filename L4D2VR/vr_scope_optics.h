@@ -10,6 +10,13 @@
 
 namespace l4d2vr_optics
 {
+    // The aspect of world geometry in an eye view: the view's own when it has
+    // one (it follows the lens, not the render target), else the target's.
+    inline float SceneAspect(float viewAspect, int width, int height)
+    {
+        if (std::isfinite(viewAspect) && viewAspect > 0.1f && viewAspect < 10.0f) return viewAspect;
+        return width > 0 && height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.0f;
+    }
     // The old scope overlay (a flat picture by the gun). With the physical lens
     // configured there is no scope to look through in third person, so it stays
     // hidden there; only the third-person front view shows its picture. (Until

@@ -1487,7 +1487,14 @@ private:
                         rebase::IsIdentityChange(p.position.x, p.position.y, p.position.z,
                             p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w);
                     if (ours && !identity)
-                        rebase::g_ChangeSequence.fetch_add(1u, std::memory_order_acq_rel);
+                    {
+                        rebase::Change moved{};
+                        moved.known = change.poseValid == XR_TRUE;
+                        moved.position = { p.position.x, p.position.y, p.position.z };
+                        moved.qx = p.orientation.x; moved.qy = p.orientation.y;
+                        moved.qz = p.orientation.z; moved.qw = p.orientation.w;
+                        rebase::PublishChange(moved);
+                    }
                     static rebase::BurstLog s_ChangeLog;
                     uint32_t folded = 0;
                     if (s_ChangeLog.OnEvent(static_cast<uint64_t>(GetTickCount64()), folded))

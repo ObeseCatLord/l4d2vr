@@ -7893,8 +7893,8 @@ bool VR::ApplyScopeLensPostProcess()
     const HRESULT oldDepthHr = device->GetDepthStencilSurface(&oldDepthStencil);
     haveOldViewport = SUCCEEDED(device->GetViewport(&oldViewport));
 
-    if (SUCCEEDED(device->CreateStateBlock(D3DSBT_ALL, &stateBlock)) && stateBlock)
-        stateBlock->Capture();
+    // It captures the state itself (a Capture() here did it twice, render review R4).
+    device->CreateStateBlock(D3DSBT_ALL, &stateBlock);
 
     D3DVIEWPORT9 viewport{};
     viewport.X = 0;

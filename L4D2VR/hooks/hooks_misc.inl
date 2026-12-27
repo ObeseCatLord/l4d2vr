@@ -9014,6 +9014,28 @@ namespace
 
     // Publish the drawn bore direction (weapon_bone +Z) in the viewmodel's own
     // frame for crosshair-to-sights alignment.
+    // A gun in the physical left hand is drawn reflected across its centre
+    // plane (vr_hand_mirror.h), after everything that reads its bones. What is
+    // taken from those bones for the eye or the aim (scope lens, iron sights)
+    // has to be reflected too, or it sits beside the drawn gun (2.0.16).
+    inline Vector HooksMirrorPoint(const l4d2vr_hand_mirror::Mat34& m, const Vector& p)
+    {
+        const float in[3] = { p.x, p.y, p.z };
+        float out[3] = {};
+        l4d2vr_hand_mirror::TransformPoint(m, in, out);
+        return Vector(out[0], out[1], out[2]);
+    }
+
+    inline bool HooksDrawnGunMirror(VR* vr, l4d2vr_hand_mirror::Mat34& gunMirror)
+    {
+        l4d2vr_hand_mirror::Mat34 unusedSupportMirror{};
+        return vr && vr->ItemHandMirrorWanted() &&
+            // 2.0.11: not keyed on the controller-pair readiness: while
+            // the arms wait for tracking the gun keeps its mirrored shape.
+            (!HooksNativeViewmodelHandsOnlyActive(vr) || HooksNativeViewmodelFullArmIkActive(vr)) &&
+            vr->GetItemHandMirrorPlanes(gunMirror, unusedSupportMirror);
+    }
+
     inline void PublishViewmodelSightBore(
         VR* vr,
         void* drawState,
@@ -9085,7 +9107,13 @@ namespace
             {
                 if (vr->m_IronSightAimEnabled)
                     boreWorld = sightDir;
-                vr->PublishSightPoints(lowerModel, rearWorld, frontWorld);
+                // The bullets run along the sights as they are drawn. (The bore
+                // above steers the unreflected gun and stays as it is.)
+                l4d2vr_hand_mirror::Mat34 mirror{};
+                if (lowerModel != l4d2vr_iron_sights::kDualModel && HooksDrawnGunMirror(vr, mirror))
+                    vr->PublishSightPoints(lowerModel, HooksMirrorPoint(mirror, rearWorld), HooksMirrorPoint(mirror, frontWorld));
+                else
+                    vr->PublishSightPoints(lowerModel, rearWorld, frontWorld);
             }
         }
         // Dual pistols: the left gun's sights, relative to the left hand.
@@ -27179,6 +27207,16 @@ static void CapturePhysicalScopeLens(VR* vr, void* state, const std::string& mod
         return;
     }
     lens.radius = profile->radius * scale;
+    l4d2vr_hand_mirror::Mat34 mirror{};
+    if (HooksDrawnGunMirror(vr, mirror))
+    {
+        const Vector center = HooksMirrorPoint(mirror, lens.center);
+        lens.forward = HooksMirrorPoint(mirror, lens.center + lens.forward) - center;
+        lens.up = HooksMirrorPoint(mirror, lens.center + lens.up) - center;
+        // The lens moves to the other side; its picture is not mirrored.
+        lens.right = center - HooksMirrorPoint(mirror, lens.center + lens.right);
+        lens.center = center;
+    }
     vr->PublishPhysicalScopeLens(lens);
 }
 
@@ -29141,24 +29179,18 @@ void Hooks::DrawModelExecuteImpl(void* ecx, void* edx, void* state, const ModelR
                 const bool classicArmsMirror =
                     m_VR && nativeViewmodelArmsOrHandsModel &&
                     !HooksNativeViewmodelHandsOnlyActive(m_VR);
+                l4d2vr_hand_mirror::Mat34 gunMirror{};
                 if (m_VR && pBonesToWorldFinal &&
                     (!nativeViewmodelArmsOrHandsModel || classicArmsMirror) &&
                     (drawEntityIsViewmodelClass || HooksModelNameIsViewmodel(lowerModelForCalibrationHide) ||
                         classicArmsMirror) &&
                     !HooksDrawIsHolsteredItem(m_VR, info) &&
-                    m_VR->ItemHandMirrorWanted() &&
-                    // 2.0.11: not keyed on the controller-pair readiness: while
-                    // the arms wait for tracking the gun keeps its mirrored shape.
-                    (!HooksNativeViewmodelHandsOnlyActive(m_VR) ||
-                        HooksNativeViewmodelFullArmIkActive(m_VR)))
+                    HooksDrawnGunMirror(m_VR, gunMirror))
                 {
                     int mirrorBoneCount = 0;
-                    l4d2vr_hand_mirror::Mat34 gunMirror{};
-                    l4d2vr_hand_mirror::Mat34 unusedSupportMirror{};
                     vr_vm_stabilize::Mat3x4* mirrored = nullptr;
                     if (vr_vm_stabilize::TryGetNumBonesFromDrawState(state, mirrorBoneCount) &&
                         mirrorBoneCount > 0 &&
-                        m_VR->GetItemHandMirrorPlanes(gunMirror, unusedSupportMirror) &&
                         (mirrored = vr_vm_stabilize::AllocStableBones(mirrorBoneCount, 0u)) != nullptr &&
                         vr_vm_stabilize::SafeReadBytes(pBonesToWorldFinal, mirrored,
                             static_cast<size_t>(mirrorBoneCount) * sizeof(vr_vm_stabilize::Mat3x4)))

@@ -1482,7 +1482,7 @@ static GripGameplaySession ReadGripGameplaySession(VR* vr, Game* game)
         state.owner = reinterpret_cast<uintptr_t>(player);
         if (local.team != 2 || local.lifeState != 0 || local.observerMode != 0) state.blocked |= 8u;
         if (local.incapacitated) state.blocked |= 16u;
-        state.weapon = reinterpret_cast<uintptr_t>(player->GetActiveWeapon());
+        state.weapon = VR::ItemTag(player->GetActiveWeapon());   // the name the grip latch knows it by
         state.liveInventory = state.blocked == 0u && state.weapon != 0u;
         if (!state.weapon) state.blocked |= 0x8000u;
         if ((local.flags & (1 << 5)) != 0) state.blocked |= 32u;

@@ -11,7 +11,7 @@ import unittest
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "L4D2VR"))
 FILES = ["hooks.cpp", "vr/vr_item_hand.inl", "vr/vr_chest_sling.inl", "vr/vr_process_input.inl", "vr/vr_holsters.inl",
          "vr/vr_selftest.inl", "vr/vr_selftest_sling.inl"]
-RAW = re.compile(r"reinterpret_cast<(?:std::)?uintptr_t>\(\s*(?:active|(?:\w+->)?(?:GetActiveWeapon|Weapon_GetSlot)\()")
+RAW = re.compile(r"reinterpret_cast<(?:std::)?uintptr_t>\(\s*(?:active\b|(?:\w+->)?(?:GetActiveWeapon|Weapon_GetSlot)\()")
 
 
 class ItemTags(unittest.TestCase):
